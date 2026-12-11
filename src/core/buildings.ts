@@ -1,5 +1,5 @@
 import { BALANCE as B, TIER_LEVELS } from '../data/balance';
-import { BUILDINGS, type BuildingId } from '../data/buildings';
+import { BUILDINGS, BUILDING_ORDER, type BuildingId } from '../data/buildings';
 import { getModifiers, sumEffect, type Modifiers } from './economy';
 import { activeKingdom, type Building, type GameState, type Kingdom } from './state';
 
@@ -13,6 +13,17 @@ export function tierOf(level: number): number {
   let t = 0;
   for (let i = 1; i < TIER_LEVELS.length; i++) if (level >= TIER_LEVELS[i]) t = i;
   return t;
+}
+
+/** Уровень, с которого начнётся следующий тир; null — уже последний. */
+export function nextTierLevel(level: number): number | null {
+  for (const l of TIER_LEVELS) if (l > level) return l;
+  return null;
+}
+
+/** Здания, которые откроются при достижении ратушей уровня `hallLevel`. */
+export function unlocksAt(hallLevel: number): BuildingId[] {
+  return BUILDING_ORDER.filter((id) => BUILDINGS[id].unlockHall === hallLevel);
 }
 
 /** Сторона сетки: координаты клеток в [-size/2, size/2), ратуша занимает 2×2 в центре. */

@@ -1,5 +1,15 @@
 import './ui/styles.css';
-import { build, buildCost, canPlace, demolish, upgrade, upgradeHall } from './core/buildings';
+import {
+  build,
+  buildingAt,
+  buildCost,
+  canPlace,
+  demolish,
+  gridSize,
+  tierOf,
+  upgrade,
+  upgradeHall,
+} from './core/buildings';
 import { addGold, doTap, getModifiers, tick } from './core/economy';
 import { FixedStep } from './core/loop';
 import { applyOffline, computeOffline, type OfflineGain } from './core/offline';
@@ -64,17 +74,20 @@ async function boot(): Promise<void> {
       const r = upgrade(state, id);
       if (!r.ok) return;
       scene.sync(activeKingdom(state));
-      scene.bounce(id, r.tierUp ? 0.35 : 0.15);
+      const b = activeKingdom(state).buildings.find((x) => x.id === id)!;
+      scene.bounce(id, r.tierUp ? 0.4 : 0.15);
+      scene.puff(b, r.tierUp ? 14 : 3, r.tierUp ? 1 : 0.5);
       if (r.tierUp) {
-        const b = activeKingdom(state).buildings.find((x) => x.id === id)!;
         scene.coinBurst(b, 12, 0.8);
-        ui.toast(t('toast.epoch'), 'epoch');
+        ui.toast(t('toast.epoch', { name: t(`tier.${tierOf(b.level)}`) }), 'epoch');
       }
       ui.cardChanged();
       save();
     },
     demolish(id) {
-      if (!demolish(state, id)) return;
+      const b = activeKingdom(state).buildings.find((x) => x.id === id);
+      if (!b || !demolish(state, id)) return;
+      scene.puff(b, 10, 0.8);
       scene.sync(activeKingdom(state));
       ui.closeSheet();
       save();
@@ -83,10 +96,16 @@ async function boot(): Promise<void> {
       const r = upgradeHall(state);
       if (!r.ok) return;
       const k = activeKingdom(state);
-      scene.sync(k);
-      scene.bounce('hall', 0.35);
+      const grew = scene.sync(k);
+      scene.bounce('hall', 0.4);
       scene.coinBurst('hall', 20, 1.2);
-      ui.toast(r.tierUp ? t('toast.epoch') : t('toast.hallUp', { lv: k.hallLevel }), r.tierUp ? 'epoch' : '');
+      scene.puff('hall', r.tierUp ? 24 : 8, r.tierUp ? 1.4 : 1);
+      if (r.tierUp) ui.toast(t('toast.hallEra', { name: t(`hallTier.${tierOf(k.hallLevel)}`) }), 'epoch');
+      else ui.toast(t('toast.hallUp', { lv: k.hallLevel }));
+      if (grew) {
+        const n = gridSize(k.hallLevel);
+        ui.toast(t('toast.landGrew', { n }));
+      }
       ui.cardChanged();
       save();
     },
@@ -140,6 +159,7 @@ async function boot(): Promise<void> {
         if (!b) return void ui.toast(t('build.noGold'));
         scene.sync(k);
         scene.bounce(b.id, 0.3);
+        scene.puff(b, 6, 0.7);
         ui.toast(t('toast.built', { name: t(`b.${type}.name`) }));
         save();
         if (k.gold >= buildCost(k, type, getModifiers(state))) {
@@ -148,9 +168,16 @@ async function boot(): Promise<void> {
         } else setPlacing(null);
         return;
       }
-      if (p?.kind === 'building') {
-        scene.bounce(p.id);
-        ui.openCard(p.id);
+      // Низкие модели (поле фермы) луч может пройти насквозь — смотрим и клетку под ним.
+      const id =
+        p?.kind === 'building'
+          ? p.id
+          : p?.kind === 'cell'
+            ? buildingAt(activeKingdom(state), p.x, p.z)?.id
+            : undefined;
+      if (id !== undefined) {
+        scene.bounce(id);
+        ui.openCard(id);
       } else ui.closeSheet();
     },
     hover(x, y) {

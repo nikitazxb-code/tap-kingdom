@@ -10,10 +10,15 @@ import {
   upgradeBlock,
   upgradeCost,
   type Cost,
+  gridSize,
+  nextTierLevel,
+  tierOf,
+  unlocksAt,
 } from '../core/buildings';
 import { computeRates, getModifiers, levelFactor, population } from '../core/economy';
 import type { OfflineGain } from '../core/offline';
 import { activeKingdom, type GameState, type Lang } from '../core/state';
+import { BALANCE } from '../data/balance';
 import { BUILDINGS, BUILDING_ORDER, type BuildingId } from '../data/buildings';
 import { fmt, getLang, onLangChange, t } from '../i18n/i18n';
 import { button, h, setText } from './dom';
@@ -248,7 +253,9 @@ export class UI {
     h('h2', '', t(`b.${type}.name`), head);
     button('x', '✕', head, () => this.closeSheet());
     const lvl = h('div', 'lvl', '', sh);
+    this.eraLine(h('div', 'era', '', sh), b ? b.level : k.hallLevel, !b);
     h('p', 'desc', t(`b.${type}.desc`), sh);
+    if (!b) this.hallPreview(h('div', 'next', '', sh), k.hallLevel);
     const eff = h('div', 'eff', '', sh);
     const req = h('div', 'req', '', sh);
     const row = h('div', 'row', '', sh);
@@ -302,6 +309,34 @@ export class UI {
       }
     };
     this.refreshSheet();
+  }
+
+  /** «Эпоха: Посёлок · следующая с ур. 10». */
+  private eraLine(el: HTMLElement, level: number, hall: boolean): void {
+    const tier = tierOf(level);
+    const name = t(`${hall ? 'hallTier' : 'tier'}.${tier}`);
+    const next = nextTierLevel(level);
+    h('b', `tier t${tier}`, t('card.era', { name }), el);
+    if (next !== null) h('span', '', ' · ' + t('card.nextEra', { lv: next }), el);
+  }
+
+  /** Что даст следующий уровень ратуши — ради этого игрок и копит. */
+  private hallPreview(el: HTMLElement, level: number): void {
+    const k = activeKingdom(this.api.state());
+    if (level >= BALANCE.hallMaxLevel) return void el.remove();
+    const next = level + 1;
+    h('b', '', t('card.nextLevel', { lv: next }), el);
+    const list = h('ul', '', '', el);
+    const opens = unlocksAt(next);
+    if (opens.length)
+      h('li', '', t('card.unlocks', { list: opens.map((id) => t(`b.${id}.name`)).join(', ') }), list);
+    const [ga, gb] = [gridSize(level), gridSize(next)];
+    if (gb > ga) h('li', '', t('card.landGrow', { a: `${ga}×${ga}`, b: `${gb}×${gb}` }), list);
+    const capNow = maxBuildingLevel(k);
+    const capNext = maxBuildingLevel({ ...k, hallLevel: next });
+    if (capNext > capNow) h('li', '', t('card.levelCap', { a: capNow, b: capNext }), list);
+    if (tierOf(next) > tierOf(level))
+      h('li', 'tier', t('card.era', { name: t(`hallTier.${tierOf(next)}`) }), list);
   }
 
   /** Перерисовать открытую карточку после действия (уровень, снос). */

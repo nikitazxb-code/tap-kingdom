@@ -18,9 +18,19 @@ export class IsoCamera {
   private readonly right = new Vector3(Math.SQRT1_2, 0, -Math.SQRT1_2);
   private readonly fwd = new Vector3(-Math.SQRT1_2, 0, -Math.SQRT1_2);
 
-  setWorldSize(gridSize: number): void {
-    this.radius = gridSize * 0.62;
+  private goalRadius = 8;
+
+  /** instant=false — камера плавно отъезжает (расширение земель). */
+  setWorldSize(gridSize: number, instant = true): void {
+    this.goalRadius = gridSize * 0.62;
     this.bound = gridSize * 0.5;
+    if (instant) this.radius = this.goalRadius;
+    this.update();
+  }
+
+  tick(dt: number): void {
+    if (Math.abs(this.radius - this.goalRadius) < 1e-3) return;
+    this.radius += (this.goalRadius - this.radius) * Math.min(1, dt * 3);
     this.update();
   }
 

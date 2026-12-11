@@ -5,6 +5,7 @@ import {
   ConeGeometry,
   CylinderGeometry,
   Float32BufferAttribute,
+  IcosahedronGeometry,
   Matrix4,
   Euler,
   Quaternion,
@@ -282,4 +283,8 @@ export function treeGeometry(): BufferGeometry {
 
 export function coinGeometry(): BufferGeometry {
   return finish([place(new CylinderGeometry(0.13, 0.13, 0.04, 10), 0xf2c94c, 0, 0, 0, 0, Math.PI / 2)]);
+}
+
+export function puffGeometry(): BufferGeometry {
+  return finish([place(new IcosahedronGeometry(0.2, 0), 0xf3efe6, 0, 0, 0)]);
 }

@@ -54,7 +54,13 @@ export function fmt(n: number): string {
     n /= 1000;
     i++;
   }
-  const digits = i === 0 ? (n < 10 && n % 1 !== 0 ? 1 : 0) : n < 10 ? 2 : n < 100 ? 1 : 0;
+  let digits = i === 0 ? (n < 10 && n % 1 !== 0 ? 1 : 0) : n < 10 ? 2 : n < 100 ? 1 : 0;
+  // 999 960 → «1 000 тыс.» после округления: переносим в следующий разряд.
+  if (Number(n.toFixed(digits)) >= 1000 && i < suffixes.length - 1) {
+    n /= 1000;
+    i++;
+    digits = 2;
+  }
   const s = n.toLocaleString(lang, { maximumFractionDigits: digits, minimumFractionDigits: 0 });
   return (neg ? '-' : '') + s + suffixes[i];
 }

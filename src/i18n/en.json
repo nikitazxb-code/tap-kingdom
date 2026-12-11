@@ -1,5 +1,7 @@
 {
-  "num": { "suffixes": ["", "K", "M", "B", "T", "Qa", "Qi", "Sx", "Sp", "Oc", "No", "Dc"] },
+  "num": {
+    "suffixes": ["", "K", "M", "B", "T", "Qa", "Qi", "Sx", "Sp", "Oc", "No", "Dc"]
+  },
   "menu": {
     "title": "Tap Kingdom",
     "play": "Play",
@@ -34,22 +36,55 @@
     "demolishConfirm": "Tap again to confirm",
     "close": "Close",
     "hallNeedBuildings": "Need {n} buildings",
-    "produces": "Produces"
+    "produces": "Produces",
+    "era": "Era: {name}",
+    "nextEra": "Next era from level {lv}",
+    "unlocks": "Unlocks: {list}",
+    "landGrow": "Land: {a} → {b}",
+    "levelCap": "Building level cap: {a} → {b}",
+    "nextLevel": "At level {lv}:"
   },
   "b": {
     "hall": {
       "name": "Town Hall",
       "desc": "Tap for gold. Upgrades unlock new buildings and expand the land."
     },
-    "house": { "name": "House", "desc": "Taxes and new citizens." },
-    "farm": { "name": "Farm", "desc": "Produces resources." },
-    "sawmill": { "name": "Sawmill", "desc": "Produces more resources." },
-    "market": { "name": "Market", "desc": "Trades resources for gold (1 R → 2 G)." },
-    "mine": { "name": "Mine", "desc": "Produces lots of resources." },
-    "forge": { "name": "Forge", "desc": "Stronger taps, cheaper upgrades." },
-    "tavern": { "name": "Tavern", "desc": "Happy citizens: more income." },
-    "chapel": { "name": "Chapel", "desc": "Longer offline income." },
-    "tower": { "name": "Watchtower", "desc": "Guards tap for you." }
+    "house": {
+      "name": "House",
+      "desc": "Taxes and new citizens."
+    },
+    "farm": {
+      "name": "Farm",
+      "desc": "Produces resources."
+    },
+    "sawmill": {
+      "name": "Sawmill",
+      "desc": "Produces more resources."
+    },
+    "market": {
+      "name": "Market",
+      "desc": "Trades resources for gold (1 R → 2 G)."
+    },
+    "mine": {
+      "name": "Mine",
+      "desc": "Produces lots of resources."
+    },
+    "forge": {
+      "name": "Forge",
+      "desc": "Stronger taps, cheaper upgrades."
+    },
+    "tavern": {
+      "name": "Tavern",
+      "desc": "Happy citizens: more income."
+    },
+    "chapel": {
+      "name": "Chapel",
+      "desc": "Longer offline income."
+    },
+    "tower": {
+      "name": "Watchtower",
+      "desc": "Guards tap for you."
+    }
   },
   "eff": {
     "gold": "+{v} G/s",
@@ -65,13 +100,27 @@
   },
   "toast": {
     "built": "{name} built!",
-    "epoch": "New era!",
+    "epoch": "New era: {name}!",
     "hallUp": "Town hall level {lv}!",
-    "saveError": "Could not save progress"
+    "saveError": "Could not save progress",
+    "hallEra": "Town hall: {name}!",
+    "landGrew": "The land has grown: {n}×{n}!"
   },
   "offline": {
     "title": "While you were away…",
     "body": "Your kingdom earned:",
     "ok": "Collect"
+  },
+  "tier": {
+    "0": "Village",
+    "1": "Town",
+    "2": "City",
+    "3": "Kingdom"
+  },
+  "hallTier": {
+    "0": "Wooden Hall",
+    "1": "Stone Hall",
+    "2": "Fortress",
+    "3": "Castle"
   }
 }

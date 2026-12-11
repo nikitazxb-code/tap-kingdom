@@ -115,3 +115,18 @@ describe('buildings', () => {
     expect(hallBlock(s)).toBe('money');
   });
 });
+
+describe('eras', () => {
+  it('next tier level', async () => {
+    const { nextTierLevel } = await import('../src/core/buildings');
+    expect([1, 4, 5, 12, 15, 20].map(nextTierLevel)).toEqual([5, 5, 10, 15, null, null]);
+  });
+
+  it('hall levels unlock buildings per table', async () => {
+    const { unlocksAt } = await import('../src/core/buildings');
+    expect(unlocksAt(1)).toEqual(['house', 'farm']);
+    expect(unlocksAt(2)).toEqual(['sawmill', 'market']);
+    expect(unlocksAt(6)).toEqual(['tower']);
+    expect(unlocksAt(7)).toEqual([]);
+  });
+});
