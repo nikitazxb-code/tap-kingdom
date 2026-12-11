@@ -1,0 +1,381 @@
+import {
+  buildCost,
+  countOf,
+  demolishRefund,
+  hallBlock,
+  hallBuildingsRequired,
+  hallUpgradeCost,
+  isUnlocked,
+  maxBuildingLevel,
+  upgradeBlock,
+  upgradeCost,
+  type Cost,
+} from '../core/buildings';
+import { computeRates, getModifiers, levelFactor, population } from '../core/economy';
+import type { OfflineGain } from '../core/offline';
+import { activeKingdom, type GameState, type Lang } from '../core/state';
+import { BUILDINGS, BUILDING_ORDER, type BuildingId } from '../data/buildings';
+import { fmt, getLang, onLangChange, t } from '../i18n/i18n';
+import { button, h, setText } from './dom';
+import { buildingIcon, ICONS } from './icons';
+
+export interface GameApi {
+  state(): GameState;
+  startPlacing(type: BuildingId): void;
+  cancelPlacing(): void;
+  upgrade(id: number): void;
+  demolish(id: number): void;
+  upgradeHall(): void;
+  setLang(l: Lang): void;
+  play(): void;
+  openMenu(): void;
+}
+
+type CardTarget = 'hall' | number;
+
+/** Строки эффектов здания на уровне `level` (без сезонных модификаторов). */
+function effects(type: BuildingId, level: number): string[] {
+  const d = BUILDINGS[type];
+  const f = levelFactor(level);
+  const out: string[] = [];
+  if (d.gold) out.push(t('eff.gold', { v: fmt(d.gold * f) }));
+  if (d.res) out.push(t('eff.res', { v: fmt(d.res * f) }));
+  if (d.pop) out.push(t('eff.pop', { v: d.pop * level }));
+  if (d.convert) out.push(t('eff.convert', { v: fmt(d.convert * f) }));
+  if (d.tapBonus) out.push(t('eff.tapBonus', { v: Math.round(d.tapBonus * level * 100) }));
+  if (d.upgradeDiscount)
+    out.push(t('eff.upgradeDiscount', { v: Math.round(d.upgradeDiscount * level * 100) }));
+  if (d.incomeBonus) out.push(t('eff.incomeBonus', { v: Math.round(d.incomeBonus * level * 100) }));
+  if (d.offlineHours) out.push(t('eff.offlineHours', { v: d.offlineHours * level }));
+  if (d.autoTap) out.push(t('eff.autoTap', { v: d.autoTap * level }));
+  return out;
+}
+
+function costHtml(el: HTMLElement, c: Cost, gold: number, res: number): void {
+  el.innerHTML = '';
+  const g = h('span', 'cost' + (gold < c.gold ? ' short' : ''), '', el);
+  g.innerHTML = ICONS.gold;
+  h('b', '', fmt(c.gold), g);
+  if (c.res > 0) {
+    const r = h('span', 'cost' + (res < c.res ? ' short' : ''), '', el);
+    r.innerHTML = ICONS.res;
+    h('b', '', fmt(c.res), r);
+  }
+}
+
+export class UI {
+  private readonly goldEl: HTMLElement;
+  private readonly goldRate: HTMLElement;
+  private readonly resEl: HTMLElement;
+  private readonly resRate: HTMLElement;
+  private readonly popEl: HTMLElement;
+  private readonly hint: HTMLElement;
+  private readonly placeBar: HTMLElement;
+  private readonly placeText: HTMLElement;
+  private readonly sheet: HTMLElement;
+  private readonly toasts: HTMLElement;
+  private readonly floaters: HTMLElement[] = [];
+  private floaterIdx = 0;
+  private readonly overlay: HTMLElement;
+  private readonly labels: [HTMLElement, string][] = [];
+  private sheetKind: 'none' | 'build' | 'card' = 'none';
+  private card: CardTarget = 'hall';
+  private refreshSheet: () => void = () => {};
+  private placing: BuildingId | null = null;
+  private demolishArmed = false;
+
+  constructor(
+    root: HTMLElement,
+    private readonly api: GameApi,
+  ) {
+    const top = h('div', 'hud-top', '', root);
+    const pill = (icon: string) => {
+      const p = h('div', 'pill', '', top);
+      h('i', 'ico', '', p).innerHTML = icon;
+      const v = h('b', '', '', p);
+      const r = h('small', '', '', p);
+      return [v, r];
+    };
+    [this.goldEl, this.goldRate] = pill(ICONS.gold);
+    [this.resEl, this.resRate] = pill(ICONS.res);
+    [this.popEl] = pill(ICONS.pop);
+
+    this.hint = h('div', 'tap-hint', '', root);
+    this.label(this.hint, 'hud.tapHint');
+
+    const bottom = h('div', 'hud-bottom', '', root);
+    const bigBtn = (icon: string, key: string, fn: () => void) => {
+      const b = button('big', '', bottom, fn);
+      h('i', 'ico', '', b).innerHTML = icon;
+      this.label(h('span', '', '', b), key);
+      return b;
+    };
+    bigBtn(ICONS.build, 'hud.build', () => this.toggleBuild());
+    bigBtn(buildingIcon('hall'), 'b.hall.name', () =>
+      this.sheetKind === 'card' && this.card === 'hall' ? this.closeSheet() : this.openCard('hall'),
+    );
+    bigBtn(ICONS.menu, 'hud.menu', () => api.openMenu());
+
+    this.placeBar = h('div', 'place-bar hidden', '', root);
+    this.placeText = h('span', '', '', this.placeBar);
+    this.label(
+      button('btn', '', this.placeBar, () => api.cancelPlacing()),
+      'build.cancel',
+    );
+
+    this.sheet = h('div', 'sheet hidden', '', root);
+    this.toasts = h('div', 'toasts', '', root);
+    for (let i = 0; i < 24; i++) {
+      const f = h('div', 'floater', '', root);
+      f.addEventListener('animationend', () => f.classList.remove('go'));
+      this.floaters.push(f);
+    }
+    this.overlay = h('div', 'overlay hidden', '', root);
+
+    onLangChange(() => this.relabel());
+  }
+
+  /** Статичная подпись, обновляемая при смене языка. */
+  private label(el: HTMLElement, key: string): HTMLElement {
+    this.labels.push([el, key]);
+    el.textContent = t(key);
+    return el;
+  }
+
+  private relabel(): void {
+    for (const [el, key] of this.labels) el.textContent = t(key);
+    if (this.placing) this.setPlacing(this.placing);
+    if (this.sheetKind === 'build') this.openBuild();
+    if (this.sheetKind === 'card') this.openCard(this.card);
+  }
+
+  /** Вызывается ~10 раз в секунду. */
+  update(): void {
+    const s = this.api.state();
+    const k = activeKingdom(s);
+    const r = computeRates(k, getModifiers(s));
+    setText(this.goldEl, fmt(Math.floor(k.gold)));
+    setText(this.goldRate, t('hud.perSec', { v: fmt(r.gold) }));
+    setText(this.resEl, fmt(Math.floor(k.res)));
+    setText(this.resRate, t('hud.perSec', { v: fmt(r.res) }));
+    setText(this.popEl, fmt(population(k)));
+    this.hint.classList.toggle(
+      'hidden',
+      s.stats.taps >= 8 || this.sheetKind !== 'none' || this.placing !== null,
+    );
+    this.refreshSheet();
+  }
+
+  // ---------- стройка ----------
+
+  private toggleBuild(): void {
+    if (this.sheetKind === 'build') this.closeSheet();
+    else this.openBuild();
+  }
+
+  openBuild(): void {
+    this.api.cancelPlacing();
+    this.sheetKind = 'build';
+    const sh = this.sheet;
+    sh.innerHTML = '';
+    sh.classList.remove('hidden');
+    const head = h('div', 'sheet-head', '', sh);
+    h('h2', '', t('build.title'), head);
+    button('x', '✕', head, () => this.closeSheet());
+    const list = h('div', 'build-list', '', sh);
+    const items = BUILDING_ORDER.map((type) => {
+      const card = button('bcard', '', list, () => {
+        const k = activeKingdom(this.api.state());
+        if (isUnlocked(k, type)) this.api.startPlacing(type);
+      });
+      h('i', 'bico', '', card).innerHTML = buildingIcon(type);
+      h('b', 'bname', t(`b.${type}.name`), card);
+      h('small', 'beff', effects(type, 1).join(' · '), card);
+      const cost = h('div', 'bcost', '', card);
+      const sub = h('small', 'bsub', '', card);
+      return { type, card, cost, sub };
+    });
+    this.refreshSheet = () => {
+      const s = this.api.state();
+      const k = activeKingdom(s);
+      const m = getModifiers(s);
+      for (const it of items) {
+        const open = isUnlocked(k, it.type);
+        it.card.classList.toggle('locked', !open);
+        if (!open) {
+          setText(it.cost, '🔒');
+          setText(it.sub, t('build.locked', { lv: BUILDINGS[it.type].unlockHall }));
+          continue;
+        }
+        const c = buildCost(k, it.type, m);
+        it.card.classList.toggle('poor', k.gold < c);
+        const key = `${c}|${k.gold < c}`;
+        if (it.cost.dataset.key !== key) {
+          it.cost.dataset.key = key;
+          costHtml(it.cost, { gold: c, res: 0 }, k.gold, k.res);
+        }
+        setText(it.sub, t('build.owned', { n: countOf(k, it.type) }));
+      }
+    };
+    this.refreshSheet();
+  }
+
+  setPlacing(type: BuildingId | null): void {
+    this.placing = type;
+    this.placeBar.classList.toggle('hidden', !type);
+    if (type) {
+      this.closeSheet();
+      setText(this.placeText, t('build.placeHint', { name: t(`b.${type}.name`) }));
+    }
+  }
+
+  // ---------- карточка здания / ратуши ----------
+
+  openCard(target: CardTarget): void {
+    const s = this.api.state();
+    const k = activeKingdom(s);
+    const b = target === 'hall' ? null : k.buildings.find((x) => x.id === target);
+    if (target !== 'hall' && !b) return this.closeSheet();
+    this.sheetKind = 'card';
+    this.card = target;
+    this.demolishArmed = false;
+    const sh = this.sheet;
+    sh.innerHTML = '';
+    sh.classList.remove('hidden');
+    const type = b ? b.type : 'hall';
+    const head = h('div', 'sheet-head', '', sh);
+    h('i', 'bico', '', head).innerHTML = buildingIcon(type);
+    h('h2', '', t(`b.${type}.name`), head);
+    button('x', '✕', head, () => this.closeSheet());
+    const lvl = h('div', 'lvl', '', sh);
+    h('p', 'desc', t(`b.${type}.desc`), sh);
+    const eff = h('div', 'eff', '', sh);
+    const req = h('div', 'req', '', sh);
+    const row = h('div', 'row', '', sh);
+    const up = button('btn primary', '', row, () => (b ? this.api.upgrade(b.id) : this.api.upgradeHall()));
+    h('span', '', t('card.upgrade'), up);
+    const upCost = h('span', 'costs', '', up);
+    let demo: HTMLButtonElement | null = null;
+    if (b) {
+      demo = button('btn danger', '', row, () => {
+        if (this.demolishArmed) this.api.demolish(b.id);
+        else {
+          this.demolishArmed = true;
+          setText(demo!, t('card.demolishConfirm'));
+        }
+      });
+      setText(demo, t('card.demolish', { v: fmt(demolishRefund(s, b)) }));
+    }
+
+    this.refreshSheet = () => {
+      const s = this.api.state();
+      const k = activeKingdom(s);
+      const m = getModifiers(s);
+      let cost: Cost;
+      let blocked: string | null;
+      if (b) {
+        const max = maxBuildingLevel(k);
+        setText(lvl, t('card.levelMax', { lv: b.level, max }));
+        setText(eff, effects(b.type, b.level).join(' · '));
+        const why = upgradeBlock(s, b);
+        blocked = why;
+        cost = upgradeCost(k, b, m);
+        setText(req, why === 'max' ? t('card.maxed') : '');
+      } else {
+        setText(lvl, t('card.level', { lv: k.hallLevel }));
+        setText(eff, t('eff.tap', { v: fmt(computeRates(k, m).tap) }));
+        const why = hallBlock(s);
+        blocked = why;
+        cost = hallUpgradeCost(k, m);
+        const need = hallBuildingsRequired(k);
+        setText(
+          req,
+          why === 'buildings' ? t('card.hallNeedBuildings', { n: `${k.buildings.length}/${need}` }) : '',
+        );
+      }
+      up.disabled = blocked !== null;
+      const key = `${cost.gold}|${cost.res}|${k.gold >= cost.gold}|${k.res >= cost.res}|${blocked}`;
+      if (upCost.dataset.key !== key) {
+        upCost.dataset.key = key;
+        if (blocked === 'max') upCost.innerHTML = '';
+        else costHtml(upCost, cost, k.gold, k.res);
+      }
+    };
+    this.refreshSheet();
+  }
+
+  /** Перерисовать открытую карточку после действия (уровень, снос). */
+  cardChanged(): void {
+    if (this.sheetKind === 'card') this.openCard(this.card);
+  }
+
+  closeSheet(): void {
+    this.sheetKind = 'none';
+    this.sheet.classList.add('hidden');
+    this.refreshSheet = () => {};
+  }
+
+  // ---------- обратная связь ----------
+
+  toast(text: string, kind = ''): void {
+    const el = h('div', 'toast ' + kind, text, this.toasts);
+    setTimeout(() => el.remove(), 2600);
+  }
+
+  floater(x: number, y: number, text: string, crit: boolean): void {
+    const f = this.floaters[this.floaterIdx];
+    this.floaterIdx = (this.floaterIdx + 1) % this.floaters.length;
+    f.classList.remove('go');
+    f.textContent = text;
+    f.classList.toggle('crit', crit);
+    f.style.left = `${x}px`;
+    f.style.top = `${y}px`;
+    void f.offsetWidth; // перезапуск CSS-анимации
+    f.classList.add('go');
+  }
+
+  // ---------- полноэкранные окна ----------
+
+  private showOverlay(build: (box: HTMLElement) => void): void {
+    const o = this.overlay;
+    o.innerHTML = '';
+    o.classList.remove('hidden');
+    build(h('div', 'panel', '', o));
+  }
+
+  hideOverlay(): void {
+    this.overlay.classList.add('hidden');
+  }
+
+  showMenu(hasProgress: boolean): void {
+    this.closeSheet();
+    this.showOverlay((box) => {
+      box.classList.add('menu');
+      h('div', 'logo', '👑', box);
+      h('h1', '', t('menu.title'), box);
+      button('btn primary wide', t(hasProgress ? 'menu.continue' : 'menu.play'), box, () => this.api.play());
+      h('h3', '', t('menu.language'), box);
+      const row = h('div', 'row', '', box);
+      for (const l of ['ru', 'en'] as Lang[]) {
+        const b = button('btn lang' + (getLang() === l ? ' on' : ''), l.toUpperCase(), row, () => {
+          this.api.setLang(l);
+          this.showMenu(hasProgress);
+        });
+        b.setAttribute('aria-pressed', String(getLang() === l));
+      }
+    });
+  }
+
+  showOffline(g: OfflineGain, onCollect: () => void): void {
+    this.showOverlay((box) => {
+      h('h2', '', t('offline.title'), box);
+      h('p', '', t('offline.body'), box);
+      const c = h('div', 'costs big', '', box);
+      costHtml(c, { gold: g.gold, res: g.res }, Infinity, Infinity);
+      button('btn primary wide', t('offline.ok'), box, () => {
+        this.hideOverlay();
+        onCollect();
+      });
+    });
+  }
+}

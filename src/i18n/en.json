@@ -1,0 +1,77 @@
+{
+  "num": { "suffixes": ["", "K", "M", "B", "T", "Qa", "Qi", "Sx", "Sp", "Oc", "No", "Dc"] },
+  "menu": {
+    "title": "Tap Kingdom",
+    "play": "Play",
+    "continue": "Continue",
+    "language": "Language",
+    "resume": "Back to game"
+  },
+  "hud": {
+    "perSec": "{v}/s",
+    "build": "Build",
+    "menu": "Menu",
+    "tapHint": "Tap the town hall!",
+    "gold": "Gold",
+    "res": "Resources",
+    "pop": "Population"
+  },
+  "build": {
+    "title": "Build",
+    "placeHint": "Tap a free tile to build: {name}",
+    "cancel": "Cancel",
+    "locked": "Town hall lv. {lv}",
+    "owned": "Built: {n}",
+    "noGold": "Not enough gold",
+    "noSpace": "This tile is taken"
+  },
+  "card": {
+    "level": "Level {lv}",
+    "levelMax": "Level {lv} (max {max})",
+    "upgrade": "Upgrade",
+    "maxed": "Max level — upgrade the town hall",
+    "demolish": "Demolish (+{v} G)",
+    "demolishConfirm": "Tap again to confirm",
+    "close": "Close",
+    "hallNeedBuildings": "Need {n} buildings",
+    "produces": "Produces"
+  },
+  "b": {
+    "hall": {
+      "name": "Town Hall",
+      "desc": "Tap for gold. Upgrades unlock new buildings and expand the land."
+    },
+    "house": { "name": "House", "desc": "Taxes and new citizens." },
+    "farm": { "name": "Farm", "desc": "Produces resources." },
+    "sawmill": { "name": "Sawmill", "desc": "Produces more resources." },
+    "market": { "name": "Market", "desc": "Trades resources for gold (1 R → 2 G)." },
+    "mine": { "name": "Mine", "desc": "Produces lots of resources." },
+    "forge": { "name": "Forge", "desc": "Stronger taps, cheaper upgrades." },
+    "tavern": { "name": "Tavern", "desc": "Happy citizens: more income." },
+    "chapel": { "name": "Chapel", "desc": "Longer offline income." },
+    "tower": { "name": "Watchtower", "desc": "Guards tap for you." }
+  },
+  "eff": {
+    "gold": "+{v} G/s",
+    "res": "+{v} R/s",
+    "pop": "+{v} citizens",
+    "convert": "trades {v} R/s",
+    "tapBonus": "+{v}% tap",
+    "upgradeDiscount": "−{v}% upgrade cost",
+    "incomeBonus": "+{v}% income",
+    "offlineHours": "+{v} h offline",
+    "autoTap": "{v} auto-taps/s",
+    "tap": "{v} G per tap"
+  },
+  "toast": {
+    "built": "{name} built!",
+    "epoch": "New era!",
+    "hallUp": "Town hall level {lv}!",
+    "saveError": "Could not save progress"
+  },
+  "offline": {
+    "title": "While you were away…",
+    "body": "Your kingdom earned:",
+    "ok": "Collect"
+  }
+}
