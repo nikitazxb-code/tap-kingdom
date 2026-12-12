@@ -9,9 +9,10 @@ import {
   Quaternion,
   Vector3,
   Group,
+  type Object3D,
 } from 'three';
 import type { Pt } from '../core/layout';
-import { box, cone, finish, place } from './kit';
+import { box, cone, cyl, finish, place, type Part } from './kit';
 import { decorRand } from './world';
 
 /** Полилиния с накопленной длиной — для движения по дороге с постоянной скоростью. */
@@ -49,17 +50,23 @@ function sample(p: Path, s: number): void {
   at.tz = (b[1] - a[1]) / seg;
 }
 
-const SHIRTS = [0xc8443a, 0x3f7fbf, 0x6f8f3a, 0xd9a441];
-const PER_MESH = 12;
+/** Вид профессий в порядке PROFESSIONS: крестьянин, фермер, кузнец, торговец, стража. */
+const LOOKS: { shirt: number; hat: (y: number) => Part }[] = [
+  { shirt: 0x8a6a45, hat: (y) => box(0.09, 0.03, 0.09, 0x5b3a1f, 0, y, 0) },
+  { shirt: 0x5f9a3a, hat: (y) => cone(0.085, 0.06, 0xe3c35a, 0, y, 0, 6) }, // соломенная шляпа
+  { shirt: 0x7d7d7d, hat: (y) => box(0.08, 0.025, 0.08, 0x3a3a3a, 0, y, 0) },
+  { shirt: 0x8a4fa8, hat: (y) => cyl(0.05, 0.05, 0x5a2f78, 0, y, 0, 6) },
+  { shirt: 0xc8443a, hat: (y) => cone(0.06, 0.08, 0xa0a6ad, 0, y, 0, 6) }, // шлем
+];
+const PER_MESH = 60;
 
-function personGeometry(shirt: number, hat: number): BufferGeometry {
+function personGeometry(look: (typeof LOOKS)[number]): BufferGeometry {
   return finish(
     [
-      box(0.035, 0.08, 0.04, 0x4a3a2a, -0.028, 0, 0),
-      box(0.035, 0.08, 0.04, 0x4a3a2a, 0.028, 0, 0),
-      place(new CylinderGeometry(0.055, 0.075, 0.13, 6), shirt, 0, 0.145, 0),
+      box(0.08, 0.08, 0.04, 0x4a3a2a, 0, 0, 0),
+      place(new CylinderGeometry(0.055, 0.075, 0.13, 6), look.shirt, 0, 0.145, 0),
       place(new IcosahedronGeometry(0.055, 0), 0xf0c8a0, 0, 0.26, 0),
-      hat === 0 ? cone(0.06, 0.06, 0x7a5a36, 0, 0.29, 0, 6) : box(0.09, 0.03, 0.09, 0x5b3a1f, 0, 0.29, 0),
+      look.hat(0.29),
     ],
     false,
   );
@@ -82,15 +89,16 @@ function cloudGeometry(): BufferGeometry {
   );
 }
 
-interface Walker {
+export interface Walker {
   path: number;
   s: number;
   dir: number;
   speed: number;
   side: number;
   phase: number;
-  mesh: number;
-  idx: number;
+  hop: number; // >0 — подпрыгивает после тапа
+  x: number; // последняя позиция на земле
+  z: number;
 }
 
 const UP = new Vector3(0, 1, 0);
@@ -103,7 +111,7 @@ export class Life {
   private readonly glints: InstancedMesh;
   private paths: Path[] = [];
   private river: Path | null = null;
-  private readonly walkers: Walker[] = [];
+  private readonly crowd: Walker[][] = LOOKS.map(() => []);
   private readonly cloudPos: { x: number; z: number; y: number; s: number; r: number }[] = [];
   private readonly glintS: number[] = [];
   private readonly rand = decorRand(2024);
@@ -111,11 +119,10 @@ export class Life {
   private readonly q = new Quaternion();
   private readonly v = new Vector3();
   private readonly sc = new Vector3(1, 1, 1);
-  private target = 0;
 
   constructor(mat: Material) {
-    SHIRTS.forEach((shirt, i) => {
-      const im = new InstancedMesh(personGeometry(shirt, i % 2), mat, PER_MESH);
+    LOOKS.forEach((look) => {
+      const im = new InstancedMesh(personGeometry(look), mat, PER_MESH);
       im.count = 0;
       im.castShadow = true;
       im.frustumCulled = false;
@@ -165,34 +172,74 @@ export class Life {
     }
     this.paths = paths;
     this.river = makePath(river);
-    for (const w of this.walkers) {
-      w.path = Math.floor(this.rand() * paths.length);
-      w.s = this.rand() * paths[w.path].len;
-    }
+    for (const list of this.crowd)
+      for (const w of list) {
+        w.path = Math.floor(this.rand() * paths.length);
+        w.s = this.rand() * paths[w.path].len;
+      }
     if (!this.glintS.length) for (let i = 0; i < 40; i++) this.glintS.push(this.rand() * this.river.len);
     this.glints.count = 40;
   }
 
-  /** Число жителей на улицах растёт с населением. */
-  setCrowd(n: number): void {
-    this.target = Math.max(0, Math.min(PER_MESH * SHIRTS.length, Math.round(n)));
-    while (this.walkers.length < this.target && this.paths.length) {
-      const mesh = this.walkers.length % SHIRTS.length;
-      const path = Math.floor(this.rand() * this.paths.length);
-      this.walkers.push({
-        path,
-        s: this.rand() * this.paths[path].len,
-        dir: this.rand() < 0.5 ? -1 : 1,
-        speed: 0.35 + this.rand() * 0.3,
-        side: 0.12 + this.rand() * 0.1,
-        phase: this.rand() * 6,
-        mesh,
-        idx: Math.floor(this.walkers.length / SHIRTS.length),
-      });
-    }
-    if (this.walkers.length > this.target) this.walkers.length = this.target;
-    for (let i = 0; i < this.people.length; i++)
-      this.people[i].count = Math.ceil(Math.max(0, this.walkers.length - i) / SHIRTS.length);
+  /** Сколько жителей каждой профессии на улицах (из core crowdMix). */
+  setCrowd(mix: readonly number[]): void {
+    if (!this.paths.length) return;
+    mix.forEach((want, p) => {
+      const list = this.crowd[p];
+      const n = Math.max(0, Math.min(PER_MESH, want));
+      while (list.length < n) {
+        const path = Math.floor(this.rand() * this.paths.length);
+        list.push({
+          path,
+          s: this.rand() * this.paths[path].len,
+          dir: this.rand() < 0.5 ? -1 : 1,
+          speed: 0.35 + this.rand() * 0.3,
+          side: 0.12 + this.rand() * 0.1,
+          phase: this.rand() * 6,
+          hop: 0,
+          x: 0,
+          z: 0,
+        });
+      }
+      list.length = n;
+      this.people[p].count = n;
+    });
+  }
+
+  /** Меши жителей — для raycast. */
+  pickables(out: Object3D[]): void {
+    for (const im of this.people)
+      if (im.count > 0) {
+        // Сфера пересчитается лениво при raycast: жители всё время двигаются.
+        im.boundingSphere = null;
+        out.push(im);
+      }
+  }
+
+  /** Ближайший житель к точке земли: фигурки мелкие, палец должен попадать. */
+  nearest(x: number, z: number, r: number): Walker | undefined {
+    let best: Walker | undefined;
+    let bd = r * r;
+    for (const list of this.crowd)
+      for (const w of list) {
+        const d = (w.x - x) ** 2 + (w.z - z) ** 2;
+        if (d < bd) {
+          bd = d;
+          best = w;
+        }
+      }
+    return best;
+  }
+
+  /** Житель по результату raycast (или undefined, если это не житель). */
+  walkerAt(obj: Object3D, instanceId: number | undefined): Walker | undefined {
+    const p = this.people.indexOf(obj as InstancedMesh);
+    return p >= 0 && instanceId !== undefined ? this.crowd[p][instanceId] : undefined;
+  }
+
+  /** Подпрыгнуть от тапа и на миг остановиться. */
+  hop(w: Walker): void {
+    w.hop = 0.45;
   }
 
   /** На перекрёстке — свернуть на одну из улиц, проходящих рядом. */
@@ -216,28 +263,35 @@ export class Life {
   }
 
   update(dt: number): void {
-    for (const w of this.walkers) {
-      const p = this.paths[w.path];
-      if (!p) continue;
-      w.s += w.speed * w.dir * dt;
-      w.phase += dt * 9 * w.speed;
-      if (w.s > p.len || w.s < 0) {
-        // На конце улицы — разворот, иногда переход на другую улицу.
-        w.s = Math.max(0, Math.min(p.len, w.s));
-        w.dir = -w.dir;
-        this.turn(w);
+    for (let pi = 0; pi < this.crowd.length; pi++)
+      for (let wi = 0; wi < this.crowd[pi].length; wi++) {
+        const w = this.crowd[pi][wi];
+        const p = this.paths[w.path];
+        if (!p) continue;
+        if (w.hop > 0) {
+          // Подпрыгнул от тапа и на миг остановился.
+          w.hop = Math.max(0, w.hop - dt);
+        } else w.s += w.speed * w.dir * dt;
+        w.phase += dt * 9 * w.speed;
+        if (w.s > p.len || w.s < 0) {
+          // На конце улицы — разворот, иногда переход на другую улицу.
+          w.s = Math.max(0, Math.min(p.len, w.s));
+          w.dir = -w.dir;
+          this.turn(w);
+        }
+        sample(this.paths[w.path], w.s);
+        const tx = at.tx * w.dir;
+        const tz = at.tz * w.dir;
+        // Правостороннее движение: смещаемся вправо от направления.
+        const x = at.x - tz * w.side;
+        const z = at.z + tx * w.side;
+        w.x = x;
+        w.z = z;
+        const bob = Math.abs(Math.sin(w.phase)) * 0.025 + Math.sin((w.hop / 0.45) * Math.PI) * 0.25;
+        this.q.setFromAxisAngle(UP, Math.atan2(tx, tz));
+        this.m.compose(this.v.set(x, bob, z), this.q, this.sc.set(1, 1, 1));
+        this.people[pi].setMatrixAt(wi, this.m);
       }
-      sample(this.paths[w.path], w.s);
-      const tx = at.tx * w.dir;
-      const tz = at.tz * w.dir;
-      // Правостороннее движение: смещаемся вправо от направления.
-      const x = at.x - tz * w.side;
-      const z = at.z + tx * w.side;
-      const bob = Math.abs(Math.sin(w.phase)) * 0.025;
-      this.q.setFromAxisAngle(UP, Math.atan2(tx, tz));
-      this.m.compose(this.v.set(x, bob, z), this.q, this.sc.set(1, 1, 1));
-      this.people[w.mesh].setMatrixAt(w.idx, this.m);
-    }
     for (const im of this.people) im.instanceMatrix.needsUpdate = true;
 
     for (let i = 0; i < this.cloudPos.length; i++) {

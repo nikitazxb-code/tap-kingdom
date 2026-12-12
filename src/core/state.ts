@@ -1,7 +1,8 @@
 import type { BuildingId } from '../data/buildings';
+import type { Encounter } from './encounters';
 import { getLayout } from './layout';
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 /** x/z/rot копируются с участка при постройке: рендер не зависит от раскладки. */
 export interface Building {
@@ -34,6 +35,12 @@ export interface Settings {
   quality: Quality;
 }
 
+/** Время — в секундах активной игры (stats.playTime). */
+export interface Buffs {
+  tapUntil: number; // менестрель: тап ×1.5
+  residentAt: number; // когда снова можно получить бонус за жителя
+}
+
 export interface Stats {
   taps: number;
   crits: number;
@@ -51,6 +58,9 @@ export interface GameState {
   stats: Stats;
   settings: Settings;
   tutorial: number;
+  encounter: Encounter | null;
+  nextEncounter: number; // 0 — запланировать при первом шаге
+  buffs: Buffs;
 }
 
 export function createKingdom(location: number): Kingdom {
@@ -68,6 +78,9 @@ export function createState(seed: number, now: number): GameState {
     stats: { taps: 0, crits: 0, playTime: 0 },
     settings: { lang: null, sound: 0.8, music: 0.5, shadows: true, quality: 'auto' },
     tutorial: 0,
+    encounter: null,
+    nextEncounter: 0,
+    buffs: { tapUntil: 0, residentAt: 0 },
   };
 }
 
@@ -102,6 +115,10 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
     }
     return { ...raw, version: 2 };
   },
+  // v2 → v3: события на карте и бафы.
+  2(raw) {
+    return { ...raw, encounter: null, nextEncounter: 0, buffs: { tapUntil: 0, residentAt: 0 }, version: 3 };
+  },
 };
 
 export function migrate(raw: Raw): Raw {
@@ -123,6 +140,7 @@ export function deserialize(text: string, now: number): GameState {
   const s = { ...base, ...raw } as GameState;
   s.settings = { ...base.settings, ...s.settings };
   s.stats = { ...base.stats, ...s.stats };
+  s.buffs = { ...base.buffs, ...s.buffs };
   if (!Array.isArray(s.kingdoms) || s.kingdoms.length === 0) throw new Error('bad save: kingdoms');
   for (const k of s.kingdoms) {
     if (!Number.isFinite(k.gold) || !Number.isFinite(k.res) || !Array.isArray(k.buildings)) {

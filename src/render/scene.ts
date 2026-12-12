@@ -22,18 +22,29 @@ import {
 } from 'three';
 import type { Building, Kingdom } from '../core/state';
 import { tierOf } from '../core/buildings';
-import { population } from '../core/economy';
+import { crowdMix } from '../core/economy';
 import { PLAZA_R, type Plot, townRadius, wallRadius } from '../core/layout';
 import type { BuildingId } from '../data/buildings';
 import { IsoCamera } from './camera';
 import { BuildingBatch } from './batch';
-import { Life } from './life';
-import { buildingGeometry, coinGeometry, puffGeometry } from './models';
+import { Life, type Walker } from './life';
+import {
+  buildingGeometry,
+  coinGeometry,
+  encounterGeometry,
+  markerGeometry,
+  puffGeometry,
+  type EncounterModel,
+} from './models';
 import { COIN_STYLE, ParticlePool, PUFF_STYLE } from './particles';
 import { decorRand, World } from './world';
 
 export type Pick =
-  { kind: 'hall' } | { kind: 'building'; id: number } | { kind: 'ground'; x: number; z: number };
+  | { kind: 'hall' }
+  | { kind: 'encounter' }
+  | { kind: 'building'; id: number }
+  | { kind: 'resident'; x: number; z: number }
+  | { kind: 'ground'; x: number; z: number };
 
 const BOUNCE_TIME = 0.35;
 const UP = new Vector3(0, 1, 0);
@@ -63,6 +74,15 @@ export class GameScene {
   private readonly world: World;
   private readonly life: Life;
   private readonly plotMarks: InstancedMesh;
+  private readonly encounter = new Mesh(new BufferGeometry(), this.mat);
+  // Маркер рисуется поверх домов: событие может стоять за зданием.
+  private readonly marker = new Mesh(
+    markerGeometry(),
+    new MeshLambertMaterial({ vertexColors: true, flatShading: true, depthTest: false, emissive: 0x4a3300 }),
+  );
+  private encounterKey = '';
+  private lastWalker: Walker | null = null;
+  private t = 0;
   private radius = 0;
   private level = 0;
   private readonly ghost = new Mesh(new BufferGeometry(), this.ghostMat);
@@ -117,6 +137,10 @@ export class GameScene {
     this.ghost.visible = false;
     this.tile.visible = false;
     this.batch = new BuildingBatch(this.mat);
+    this.encounter.castShadow = true;
+    this.encounter.visible = this.marker.visible = false;
+    this.marker.renderOrder = 10;
+    this.marker.scale.setScalar(1.4);
     this.scene.add(
       this.world.group,
       this.life.group,
@@ -125,6 +149,8 @@ export class GameScene {
       this.batch.group,
       this.ghost,
       this.tile,
+      this.encounter,
+      this.marker,
     );
 
     this.coins = new ParticlePool(coinGeometry(), this.mat, 64, COIN_STYLE, decorRand(7));
@@ -178,7 +204,7 @@ export class GameScene {
       this.batch.remove(id);
       this.tiers.delete(id);
     }
-    this.life.setCrowd(3 + population(k) / 5);
+    this.life.setCrowd(crowdMix(k));
     return grew;
   }
 
@@ -217,6 +243,10 @@ export class GameScene {
     return target === 'hall' ? [0, 1.4, 0] : [target.x, 0.6, target.z];
   }
 
+  coinBurstAt(x: number, z: number, n: number, power = 1): void {
+    this.coins.burst(x, 0.7, z, n, power);
+  }
+
   coinBurst(target: 'hall' | Building, n: number, power = 1): void {
     this.coins.burst(...this.where(target), n, power);
   }
@@ -247,24 +277,70 @@ export class GameScene {
     return this.ray.ray.intersectPlane(this.ground, this.hit) ? { x: this.hit.x, z: this.hit.z } : null;
   }
 
+  /** Показать событие на улице; null — убрать. */
+  setEncounter(e: { type: EncounterModel; x: number; z: number; rot: number } | null): void {
+    const key = e ? `${e.type}:${e.x}:${e.z}` : '';
+    if (key === this.encounterKey) return;
+    if (this.encounterKey)
+      this.puffs.burst(this.encounter.position.x, 0.3, this.encounter.position.z, 6, 0.6);
+    this.encounterKey = key;
+    this.encounter.visible = this.marker.visible = !!e;
+    if (!e) return;
+    this.encounter.geometry = encounterGeometry(e.type);
+    this.encounter.position.set(e.x, 0, e.z);
+    this.encounter.rotation.y = e.rot;
+    this.puffs.burst(e.x, 0.3, e.z, 6, 0.6);
+  }
+
+  /** Подпрыгнуть последнему выбранному жителю (pick сам ничего не меняет). */
+  hopResident(): void {
+    if (this.lastWalker) this.life.hop(this.lastWalker);
+  }
+
+  /** Точка над событием — для всплывающих надписей. */
+  encounterAt(): { x: number; z: number } | null {
+    return this.encounter.visible ? { x: this.encounter.position.x, z: this.encounter.position.z } : null;
+  }
+
   pick(sx: number, sy: number): Pick | null {
     const r = this.renderer.domElement.getBoundingClientRect();
     this.ndc.set(((sx - r.left) / r.width) * 2 - 1, -((sy - r.top) / r.height) * 2 + 1);
     this.ray.setFromCamera(this.ndc, this.camera.cam);
+    const onGround = this.ray.ray.intersectPlane(this.ground, this.hit) !== null;
+    const gx = this.hit.x;
+    const gz = this.hit.z;
+    // Событие короткоживущее — ловим щедро: по модели, маркеру или земле рядом.
+    if (this.encounter.visible) {
+      const ep = this.encounter.position;
+      if (this.ray.intersectObjects([this.encounter, this.marker], false).length)
+        return { kind: 'encounter' };
+      if (onGround && (gx - ep.x) ** 2 + (gz - ep.z) ** 2 < 0.6) return { kind: 'encounter' };
+    }
     this.pickList.length = 0;
     this.pickList.push(this.hall);
     this.batch.pickables(this.pickList);
+    this.life.pickables(this.pickList);
     const hits = this.ray.intersectObjects(this.pickList, false);
+    // Ратуша важнее жителя, который случайно прошёл перед ней.
+    if (hits.some((h) => h.object === this.hall)) return { kind: 'hall' };
     if (hits.length) {
       const h = hits[0];
-      if (h.object === this.hall) return { kind: 'hall' };
       const id = this.batch.idAt(h.object, h.instanceId);
       if (id !== null) return { kind: 'building', id };
+      const w = this.life.walkerAt(h.object, h.instanceId);
+      if (w) {
+        this.lastWalker = w;
+        return { kind: 'resident', x: h.point.x, z: h.point.z };
+      }
     }
-    if (!this.ray.ray.intersectPlane(this.ground, this.hit)) return null;
-    const { x, z } = this.hit;
-    if (Math.hypot(x, z) < 0.95) return { kind: 'hall' };
-    return { kind: 'ground', x, z };
+    if (!onGround) return null;
+    if (Math.hypot(gx, gz) < 0.95) return { kind: 'hall' };
+    const near = this.life.nearest(gx, gz, 0.3);
+    if (near) {
+      this.lastWalker = near;
+      return { kind: 'resident', x: near.x, z: near.z };
+    }
+    return { kind: 'ground', x: gx, z: gz };
   }
 
   /** Мировая точка → пиксели относительно канваса. */
@@ -285,6 +361,14 @@ export class GameScene {
       if (b.target === 'hall') this.hall.scale.set(1 + s * 0.5, 1 - s, 1 + s * 0.5);
       else this.batch.setScale(b.target, 1 + s * 0.5, 1 - s, 1 + s * 0.5);
       if (p >= 1) this.bounces.splice(i, 1);
+    }
+    this.t += dt;
+    if (this.marker.visible) {
+      const ep = this.encounter.position;
+      this.marker.position.set(ep.x, 1.15 + Math.sin(this.t * 3) * 0.1, ep.z);
+      this.marker.rotation.y = this.t * 2;
+      // Лёгкое покачивание самой модели — «живёт».
+      this.encounter.position.y = Math.abs(Math.sin(this.t * 4)) * 0.02;
     }
     this.world.update(dt);
     this.life.update(dt);

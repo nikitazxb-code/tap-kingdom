@@ -1,5 +1,6 @@
 import { BALANCE as B } from '../data/balance';
 import { BUILDINGS, type BuildingId } from '../data/buildings';
+import { ENCOUNTER } from '../data/encounters';
 import { nextRandom } from './rng';
 import { activeKingdom, type GameState, type Kingdom } from './state';
 
@@ -17,8 +18,9 @@ export interface Modifiers {
 
 export function getModifiers(s: GameState): Modifiers {
   const renown = 1 + B.renownBonus * s.renown;
+  const minstrel = s.stats.playTime < s.buffs.tapUntil ? ENCOUNTER.minstrelTapMult : 1;
   return {
-    tap: renown,
+    tap: renown * minstrel,
     gold: 1,
     res: 1,
     market: 1,
@@ -47,6 +49,29 @@ export function population(k: Kingdom): number {
   let pop = 0;
   for (const b of k.buildings) pop += (BUILDINGS[b.type].pop ?? 0) * b.level;
   return pop;
+}
+
+/** Профессии жителей на улицах (TZ §3.5): крестьяне, фермеры, кузнецы, торговцы, стража. */
+export const PROFESSIONS = ['peasant', 'farmer', 'smith', 'trader', 'guard'] as const;
+const PROF_OF: Partial<Record<BuildingId, number>> = {
+  farm: 1,
+  sawmill: 1,
+  forge: 2,
+  mine: 2,
+  market: 3,
+  tavern: 3,
+  tower: 4,
+};
+
+/** Сколько жителей каждой профессии показать: всего min(население, cap), доли по зданиям. */
+export function crowdMix(k: Kingdom, cap = 60): number[] {
+  const total = Math.min(population(k), cap);
+  const w = [1, 0, 0, 0, 0];
+  for (const b of k.buildings) w[PROF_OF[b.type] ?? 0] += 1;
+  const sum = w.reduce((a, b) => a + b, 0);
+  const out = w.map((x) => Math.floor((total * x) / sum));
+  out[0] += total - out.reduce((a, b) => a + b, 0);
+  return out;
 }
 
 export function tapValue(k: Kingdom, m: Modifiers): number {

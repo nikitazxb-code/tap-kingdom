@@ -14,6 +14,7 @@ import {
 import { getLayout, wallKind } from './core/layout';
 import { WALL_STAGES } from './data/balance';
 import { addGold, doTap, getModifiers, tick } from './core/economy';
+import { claimEncounter, stepEncounters, tapResident } from './core/encounters';
 import { FixedStep } from './core/loop';
 import { applyOffline, computeOffline, type OfflineGain } from './core/offline';
 import { activeKingdom, createState, type GameState } from './core/state';
@@ -25,6 +26,9 @@ import { attachInput } from './render/input';
 import { GameScene } from './render/scene';
 import { SaveManager } from './save/save';
 import { UI } from './ui/ui';
+
+/** Сколько реплик жителей в i18n (quip.0…quip.N-1). */
+const QUIPS = 12;
 
 async function boot(): Promise<void> {
   const platform = createPlatform();
@@ -164,6 +168,27 @@ async function boot(): Promise<void> {
     },
     tap(x, y) {
       const p = scene.pick(x, y);
+      if (!placing && p?.kind === 'encounter') {
+        const at = scene.encounterAt();
+        const c = claimEncounter(state);
+        if (!c || !at) return;
+        scene.coinBurstAt(at.x, at.z, c.gold > 0 ? 16 : 6, 1.1);
+        scene.toScreen(at.x, 1.2, at.z, floatAt);
+        if (c.gold > 0) ui.floater(floatAt.x, floatAt.y, '+' + fmt(c.gold), true);
+        ui.toast(t(`event.${c.type}.claim`, { g: fmt(c.gold) }), 'epoch');
+        scene.setEncounter(null);
+        save();
+        return;
+      }
+      if (!placing && p?.kind === 'resident') {
+        scene.hopResident();
+        const gold = tapResident(state);
+        scene.toScreen(p.x, 0.6, p.z, floatAt);
+        // Реплика — косметика, поэтому обычный Math.random.
+        ui.bubble(floatAt.x, floatAt.y - 24, t(`quip.${Math.floor(Math.random() * QUIPS)}`));
+        if (gold > 0) ui.floater(floatAt.x, floatAt.y - 100, '+' + fmt(gold), false);
+        return;
+      }
       if (placing) {
         const plot = ghostAt(x, y);
         if (plot === null) return void ui.toast(t('build.noSpace'));
@@ -267,7 +292,12 @@ async function boot(): Promise<void> {
     const dt = Math.min(0.25, (now - last) / 1000);
     last = now;
     if (!paused) {
-      for (let n = step.advance(dt); n > 0; n--) tick(state, step.step);
+      for (let n = step.advance(dt); n > 0; n--) {
+        tick(state, step.step);
+        const c = stepEncounters(state);
+        if (c.spawned) ui.toast(t(`event.${c.spawned.type}.appear`));
+      }
+      scene.setEncounter(state.encounter);
       saveAcc += dt;
       if (saveAcc >= BALANCE.autosaveSec) {
         saveAcc = 0;

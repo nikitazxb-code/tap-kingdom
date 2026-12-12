@@ -15,6 +15,8 @@ import {
   unlocksAt,
 } from '../core/buildings';
 import { computeRates, getModifiers, levelFactor, population } from '../core/economy';
+import { tapBuffLeft } from '../core/encounters';
+import { ENCOUNTER } from '../data/encounters';
 import type { OfflineGain } from '../core/offline';
 import { activeKingdom, type GameState, type Lang } from '../core/state';
 import { plotCapacity } from '../core/layout';
@@ -74,6 +76,9 @@ export class UI {
   private readonly resEl: HTMLElement;
   private readonly resRate: HTMLElement;
   private readonly popEl: HTMLElement;
+  private readonly buffEl: HTMLElement;
+  private readonly bubbleEl: HTMLElement;
+  private bubbleTimer = 0;
   private readonly hint: HTMLElement;
   private readonly placeBar: HTMLElement;
   private readonly placeText: HTMLElement;
@@ -104,6 +109,7 @@ export class UI {
     [this.goldEl, this.goldRate] = pill(ICONS.gold);
     [this.resEl, this.resRate] = pill(ICONS.res);
     [this.popEl] = pill(ICONS.pop);
+    this.buffEl = h('div', 'pill buff hidden', '', top);
 
     this.hint = h('div', 'tap-hint', '', root);
     this.label(this.hint, 'hud.tapHint');
@@ -135,6 +141,7 @@ export class UI {
       f.addEventListener('animationend', () => f.classList.remove('go'));
       this.floaters.push(f);
     }
+    this.bubbleEl = h('div', 'bubble hidden', '', root);
     this.overlay = h('div', 'overlay hidden', '', root);
 
     onLangChange(() => this.relabel());
@@ -164,6 +171,10 @@ export class UI {
     setText(this.resEl, fmt(Math.floor(k.res)));
     setText(this.resRate, t('hud.perSec', { v: fmt(r.res) }));
     setText(this.popEl, fmt(population(k)));
+    const buff = tapBuffLeft(s);
+    this.buffEl.classList.toggle('hidden', buff <= 0);
+    if (buff > 0)
+      setText(this.buffEl, t('hud.buffTap', { m: ENCOUNTER.minstrelTapMult, s: Math.ceil(buff) }));
     this.hint.classList.toggle(
       'hidden',
       s.stats.taps >= 8 || this.sheetKind !== 'none' || this.placing !== null,
@@ -357,6 +368,20 @@ export class UI {
   toast(text: string, kind = ''): void {
     const el = h('div', 'toast ' + kind, text, this.toasts);
     setTimeout(() => el.remove(), 2600);
+  }
+
+  /** Пузырь-реплика жителя над точкой экрана. */
+  bubble(x: number, y: number, text: string): void {
+    const b = this.bubbleEl;
+    b.textContent = text;
+    b.classList.remove('hidden');
+    // Не даём пузырю уехать за край экрана у жителей на краю.
+    const half = b.offsetWidth / 2 + 8;
+    const w = b.parentElement!.clientWidth;
+    b.style.left = `${Math.max(half, Math.min(w - half, x))}px`;
+    b.style.top = `${Math.max(b.offsetHeight + 60, y)}px`;
+    clearTimeout(this.bubbleTimer);
+    this.bubbleTimer = window.setTimeout(() => b.classList.add('hidden'), 2200);
   }
 
   floater(x: number, y: number, text: string, crit: boolean): void {

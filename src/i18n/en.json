@@ -16,7 +16,8 @@
     "tapHint": "Tap the town hall!",
     "gold": "Gold",
     "res": "Resources",
-    "pop": "Population"
+    "pop": "Population",
+    "buffTap": "♪ tap ×{m} · {s} s"
   },
   "build": {
     "title": "Build",
@@ -131,5 +132,33 @@
     "palisade": "palisade",
     "stone": "stone wall",
     "castle": "castle wall"
+  },
+  "event": {
+    "caravan": {
+      "appear": "A merchant caravan is in town! Tap it",
+      "claim": "The caravan sold out: +{g} gold"
+    },
+    "minstrel": {
+      "appear": "A wandering minstrel has arrived!",
+      "claim": "The minstrel plays: tap ×1.5 for 30 s"
+    },
+    "courier": {
+      "appear": "A golden courier! Catch him before he rides off",
+      "claim": "The golden courier brought +{g} gold!"
+    }
+  },
+  "quip": {
+    "0": "Long live the town hall!",
+    "1": "Did taxes go up again?",
+    "2": "Pies! Hot pies!",
+    "3": "I'm not lazy, I'm thinking.",
+    "4": "Has anyone seen my chicken?",
+    "5": "They say it'll snow in winter. Again.",
+    "6": "Hey, that tickles!",
+    "7": "My mother-in-law is the best knight around.",
+    "8": "Discounts at the tavern today!",
+    "9": "Tap gently, mind the roof!",
+    "10": "Lovely weather for building.",
+    "11": "I want a tower too!"
   }
 }
