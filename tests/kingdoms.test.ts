@@ -14,7 +14,14 @@ import {
   switchKingdom,
 } from '../src/core/kingdoms';
 import { computeOffline } from '../src/core/offline';
-import { activeKingdom, createState, deserialize, serialize, type GameState } from '../src/core/state';
+import {
+  activeKingdom,
+  createState,
+  deserialize,
+  SAVE_VERSION,
+  serialize,
+  type GameState,
+} from '../src/core/state';
 import { BALANCE } from '../src/data/balance';
 import { SETTLE } from '../src/data/kingdoms';
 
@@ -157,6 +164,6 @@ describe('save v5', () => {
     delete v4.kingdoms[0].renownPaid;
     const s = deserialize(JSON.stringify(v4), 0);
     expect(s.kingdoms[0].renownPaid).toBe(0);
-    expect(s.version).toBe(5);
+    expect(s.version).toBe(SAVE_VERSION);
   });
 });

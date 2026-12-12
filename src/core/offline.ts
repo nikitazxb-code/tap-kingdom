@@ -24,11 +24,13 @@ const MAX_SAMPLES = 2200;
 export function computeOffline(s: GameState, elapsedSec: number): OfflineGain | null {
   if (!(elapsedSec >= B.offlineMinSeconds)) return null;
   const seconds = Math.min(elapsedSec, offlineCapHours(s) * 3600);
+  // Бафы идут по времени игры — офлайн они не действуют.
+  const q: GameState = { ...s, buffs: { ...s.buffs, tapUntil: 0, incomeUntil: 0 } };
   const n = Math.min(MAX_SAMPLES, Math.max(1, Math.ceil(seconds / SAMPLE_SEC)));
   let gold = 0;
   let res = 0;
   for (let i = 0; i < n; i++) {
-    const r = totalRates(s, s.clock + ((i + 0.5) / n) * seconds);
+    const r = totalRates(q, s.clock + ((i + 0.5) / n) * seconds);
     gold += r.gold;
     res += r.res;
   }

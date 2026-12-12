@@ -182,6 +182,15 @@ export class GameScene {
     this.life.setCrowd(mix);
   }
 
+  /** Качество: плотность пикселей. Авто — помягче на тач-устройствах (тепло и батарея). */
+  setQuality(q: 'auto' | 'low' | 'medium' | 'high'): void {
+    const touch = matchMedia('(pointer: coarse)').matches;
+    const cap = q === 'low' ? 1 : q === 'medium' || (q === 'auto' && touch) ? 1.5 : 2;
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, cap));
+    const el = this.renderer.domElement;
+    this.resize(el.clientWidth, el.clientHeight);
+  }
+
   setShadows(on: boolean): void {
     this.renderer.shadowMap.enabled = on;
     this.mat.needsUpdate = true;

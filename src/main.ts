@@ -16,6 +16,8 @@ import { WALL_STAGES } from './data/balance';
 import { addGold, doTap, getModifiers, tick } from './core/economy';
 import { claimEncounter, stepEncounters, tapResident } from './core/encounters';
 import { foundKingdom, switchKingdom } from './core/kingdoms';
+import { addDouble, advanceTutorial, checkAchievements, claimDaily, claimGift, localDay } from './core/meta';
+import { TUTORIAL } from './data/meta';
 import { LOCATIONS } from './data/kingdoms';
 import { skipTime } from './core/daynight';
 import { FixedStep } from './core/loop';
@@ -30,7 +32,7 @@ import { createPlatform } from './platform';
 import { attachInput } from './render/input';
 import { GameScene } from './render/scene';
 import { SaveManager } from './save/save';
-import { UI } from './ui/ui';
+import { rewardText, UI } from './ui/ui';
 
 /** Сколько реплик жителей в i18n (quip.0…quip.N-1). */
 const QUIPS = 12;
@@ -56,7 +58,13 @@ async function boot(): Promise<void> {
   // Seed — только для новой игры; дальше PRNG живёт в сохранении.
   const state: GameState = loaded ?? createState(Math.imul(Date.now() | 0, 2654435761), Date.now());
   setLang(state.settings.lang ?? detectLang(platform.getLanguage()));
-  scene.setShadows(state.settings.shadows);
+  const applyGraphics = () => {
+    const g = state.settings;
+    scene.setQuality(g.quality);
+    // «Низкая» — без теней, даже если они включены.
+    scene.setShadows(g.shadows && g.quality !== 'low');
+  };
+  applyGraphics();
   scene.sync(activeKingdom(state));
 
   let paused = false;
@@ -145,11 +153,54 @@ async function boot(): Promise<void> {
       save();
     },
     play: () => resumeGame(),
-    openKingdoms() {
+    openKingdoms: () => openScreen((back) => ui.showKingdoms(back)),
+    openScreen,
+    today: () => localDay(Date.now(), new Date().getTimezoneOffset()),
+    hasAds: () => platform.hasAds,
+    claimDaily() {
+      const v = claimDaily(state, localDay(Date.now(), new Date().getTimezoneOffset()));
+      if (!v) return;
+      ui.toast(t('toast.daily', { v: rewardText(v) }), 'epoch');
+      save();
+    },
+    async watchAd() {
+      // Рекламу показывает платформа; игра в это время стоит (onPause/onResume).
+      const ok = await platform.showRewarded().catch(() => false);
+      return ok === true;
+    },
+    rewardDouble() {
+      addDouble(state);
+      ui.toast(t('toast.double'), 'epoch');
+      save();
+    },
+    rewardGift() {
+      const v = claimGift(state);
+      if (!v) return;
+      scene.coinBurst('hall', 16, 1.2);
+      ui.toast(t('toast.gift', { v: rewardText(v) }), 'epoch');
+      save();
+    },
+    setSettings(patch) {
+      Object.assign(state.settings, patch);
+      applyGraphics();
+      save();
+    },
+    resetProgress() {
+      // Настройки и язык — не прогресс, их оставляем.
+      const settings = state.settings;
+      Object.assign(state, createState(Math.imul(Date.now() | 0, 2654435761), Date.now()), { settings });
       setPlacing(null);
-      input.setEnabled(false);
-      platform.gameplayStop();
-      ui.showKingdoms(() => resumeGame());
+      pendingOffline = null;
+      scene.sync(activeKingdom(state));
+      ui.showMenu(false);
+      save();
+    },
+    seasonViewed() {
+      state.stats.seasonViews++;
+    },
+    skipTutorial() {
+      state.tutorial = TUTORIAL.length;
+      save();
     },
     foundKingdom() {
       const r = foundKingdom(state);
@@ -175,6 +226,13 @@ async function boot(): Promise<void> {
     },
   });
 
+  function openScreen(show: (back: () => void) => void): void {
+    setPlacing(null);
+    input.setEnabled(false);
+    platform.gameplayStop();
+    show(() => resumeGame());
+  }
+
   function resumeGame(): void {
     ui.hideOverlay();
     input.setEnabled(true);
@@ -197,6 +255,7 @@ async function boot(): Promise<void> {
     isHall: (x, y) => !placing && scene.pick(x, y)?.kind === 'hall',
     hallTap() {
       const r = doTap(state);
+      if (r.crit && state.settings.vibration) navigator.vibrate?.(25);
       scene.bounce('hall', r.crit ? 0.25 : 0.1);
       scene.coinBurst('hall', r.crit ? 8 : 2, r.crit ? 1.2 : 0.8);
       scene.toScreen(0, 2.2, 0, floatAt);
@@ -274,8 +333,8 @@ async function boot(): Promise<void> {
   function offerOffline(g: OfflineGain | null): void {
     if (!g || g.gold + g.res < 1) return;
     input.setEnabled(false);
-    ui.showOffline(g, () => {
-      applyOffline(state, g);
+    ui.showOffline(g, (mult) => {
+      applyOffline(state, g, mult);
       input.setEnabled(true);
       save();
     });
@@ -287,7 +346,8 @@ async function boot(): Promise<void> {
   });
   platform.onResume(() => {
     paused = false;
-    input.setEnabled(true);
+    // Реклама из окна бонусов/офлайна: окно ещё открыто — карта не должна ловить тапы.
+    input.setEnabled(!ui.overlayOpen);
   });
 
   // Фон: логику не гоним, при возврате начисляем как офлайн.
@@ -316,7 +376,7 @@ async function boot(): Promise<void> {
       if (e.key === 'n') state.clock += TIME.daySec / 2;
       if (e.key === 'm') state.clock += SEASON_SEC;
     });
-    Object.assign(window, { game: { state, scene } });
+    Object.assign(window, { game: { state, scene, ui, offer: offerOffline } });
   }
 
   const loading = document.getElementById('loading')!;
@@ -334,6 +394,9 @@ async function boot(): Promise<void> {
   const step = new FixedStep(BALANCE.tickHz);
   let last = performance.now();
   let uiAcc = 0;
+  let metaAcc = 0;
+  let fpsAcc = 0;
+  let fpsFrames = 0;
   let saveAcc = 0;
   const frame = (now: number) => {
     const dt = Math.min(0.25, (now - last) / 1000);
@@ -355,6 +418,25 @@ async function boot(): Promise<void> {
         saveAcc = 0;
         save();
       }
+    }
+    metaAcc += dt;
+    if (!paused && metaAcc >= 1) {
+      metaAcc = 0;
+      for (const u of checkAchievements(state)) {
+        ui.toast(
+          t('toast.achievement', { name: t(`ach.list.${u.def.id}.name`) }) + ' ' + rewardText(u.value),
+          'epoch',
+        );
+        save();
+      }
+      if (advanceTutorial(state)) ui.tutorialChanged();
+    }
+    fpsFrames++;
+    fpsAcc += dt;
+    if (fpsAcc >= 0.5) {
+      ui.setFps(fpsFrames / fpsAcc);
+      fpsFrames = 0;
+      fpsAcc = 0;
     }
     uiAcc += dt;
     if (uiAcc >= 0.1) {

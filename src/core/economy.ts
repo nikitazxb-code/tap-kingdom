@@ -5,7 +5,7 @@ import { LOCATIONS, SETTLE } from '../data/kingdoms';
 import { TIME, type SeasonDef } from '../data/time';
 import { isNight } from './daynight';
 import { nextRandom } from './rng';
-import { seasonAt } from './seasons';
+import { seasonAt, seasonIndex } from './seasons';
 import { activeKingdom, type GameState, type Kingdom } from './state';
 
 /** Единый слой множителей: сезоны, локации, Слава, бафы. Читают и UI, и офлайн. */
@@ -37,6 +37,7 @@ export function getModifiers(s: GameState, clock = s.clock, k: Kingdom = activeK
   const loc = LOCATIONS[k.location] ?? LOCATIONS[0];
   const renown = 1 + B.renownBonus * s.renown;
   const minstrel = s.stats.playTime < s.buffs.tapUntil ? ENCOUNTER.minstrelTapMult : 1;
+  const double = s.stats.playTime < s.buffs.incomeUntil ? 2 : 1;
   let se = seasonAt(clock);
   if (se.id === 'winter' && loc.winterSoft) se = soften(se, loc.winterSoft);
   const night = isNight(clock);
@@ -51,7 +52,7 @@ export function getModifiers(s: GameState, clock = s.clock, k: Kingdom = activeK
     gold: (se.gold ?? 1) * (loc.gold ?? 1),
     res: (se.res ?? 1) * (loc.res ?? 1),
     market: (se.market ?? 1) * (loc.market ?? 1) * (night ? 1 : TIME.dayMarket),
-    income: renown,
+    income: renown * double,
     buildCost: se.buildCost ?? 1,
     upgradeCost: se.upgradeCost ?? 1,
     prod,
@@ -168,6 +169,7 @@ export function tick(s: GameState, dt: number): void {
   addGold(k, r.gold * dt);
   s.stats.playTime += dt;
   s.clock += dt;
+  s.stats.seasons |= 1 << seasonIndex(s.clock);
 }
 
 export function addGold(k: Kingdom, amount: number): void {

@@ -23,6 +23,19 @@ import {
   tributeRate,
 } from '../core/economy';
 import { kingdomAt, nextLocation, renownGain, settleBlock, settleCost } from '../core/kingdoms';
+import {
+  dailyStatus,
+  doubleLeft,
+  giftLeft,
+  giftValue,
+  metric,
+  rewardValue,
+  tutorialStep,
+  type RewardValue,
+} from '../core/meta';
+import { ACHIEVEMENTS, BONUS, DAILY } from '../data/meta';
+import type { Quality, Settings } from '../core/state';
+import { version } from '../../package.json';
 import { LOCATIONS, SETTLE, type LocationDef } from '../data/kingdoms';
 import { skyAt } from '../core/daynight';
 import { tapBuffLeft } from '../core/encounters';
@@ -51,6 +64,19 @@ export interface GameApi {
   openKingdoms(): void;
   foundKingdom(): void;
   switchKingdom(index: number): void;
+  /** Открыть полноэкранное окно из HUD: пауза геймплея, по «Назад» — обратно в игру. */
+  openScreen(show: (back: () => void) => void): void;
+  today(): number;
+  hasAds(): boolean;
+  claimDaily(): void;
+  /** Показ rewarded; true — награду выдали. Никогда не отклоняется. */
+  watchAd(): Promise<boolean>;
+  rewardDouble(): void;
+  rewardGift(): void;
+  setSettings(patch: Partial<Settings>): void;
+  resetProgress(): void;
+  seasonViewed(): void;
+  skipTutorial(): void;
 }
 
 type CardTarget = 'hall' | number;
@@ -105,8 +131,21 @@ const locName = (loc: number) => t(`loc.${LOCATIONS[loc].id}.name`);
 
 const fmtTime = (sec: number) => {
   const s = Math.max(0, Math.ceil(sec));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  const m = Math.floor(s / 60);
+  const ss = String(s % 60).padStart(2, '0');
+  return m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
 };
+
+/** «+1,2 тыс. золота +50 ресурсов». */
+export function rewardText(v: RewardValue): string {
+  const out: string[] = [];
+  if (v.gold) out.push(t('reward.gold', { v: fmt(v.gold) }));
+  if (v.res) out.push(t('reward.res', { v: fmt(v.res) }));
+  if (v.renown) out.push(t('reward.renown', { v: v.renown }));
+  return out.join(' ');
+}
+
+const QUALITIES: Quality[] = ['auto', 'low', 'medium', 'high'];
 
 function costHtml(el: HTMLElement, c: Cost, gold: number, res: number): void {
   el.innerHTML = '';
@@ -127,6 +166,13 @@ export class UI {
   private readonly resRate: HTMLElement;
   private readonly popEl: HTMLElement;
   private readonly buffEl: HTMLElement;
+  private readonly doubleEl: HTMLElement;
+  private readonly bonusBtn: HTMLElement;
+  private readonly tutEl: HTMLElement;
+  private readonly tutText: HTMLElement;
+  private readonly fpsEl: HTMLElement;
+  private readonly glows: Record<string, HTMLElement> = {};
+  private tutKey = '';
   private readonly bubbleEl: HTMLElement;
   private bubbleTimer = 0;
   private readonly hint: HTMLElement;
@@ -166,9 +212,13 @@ export class UI {
     [this.resEl, this.resRate] = pill(ICONS.res);
     [this.popEl] = pill(ICONS.pop);
     this.buffEl = h('div', 'pill buff hidden', '', top);
-    const sp = button('pill season', '', top, () =>
-      this.sheetKind === 'season' ? this.closeSheet() : this.openSeason(),
-    );
+    this.doubleEl = h('div', 'pill buff hidden', '', top);
+    const sp = button('pill season', '', top, () => {
+      if (this.sheetKind === 'season') return this.closeSheet();
+      this.api.seasonViewed();
+      this.openSeason();
+    });
+    this.glows.season = sp;
     this.seasonIco = h('i', 'ico', '', sp);
     this.seasonName = h('b', '', '', sp);
     this.seasonTime = h('small', '', '', sp);
@@ -186,12 +236,25 @@ export class UI {
       this.label(h('span', '', '', b), key);
       return b;
     };
-    bigBtn(ICONS.build, 'hud.build', () => this.toggleBuild());
-    bigBtn(buildingIcon('hall'), 'b.hall.name', () =>
+    this.glows.build = bigBtn(ICONS.build, 'hud.build', () => this.toggleBuild());
+    this.glows.hall = bigBtn(buildingIcon('hall'), 'b.hall.name', () =>
       this.sheetKind === 'card' && this.card === 'hall' ? this.closeSheet() : this.openCard('hall'),
     );
     bigBtn(ICONS.crown, 'hud.kingdoms', () => api.openKingdoms());
     bigBtn(ICONS.menu, 'hud.menu', () => api.openMenu());
+
+    this.bonusBtn = button('side-btn', '', root, () => api.openScreen((back) => this.showBonuses(back)));
+    this.bonusBtn.setAttribute('aria-label', t('hud.bonuses'));
+    h('i', 'ico', '', this.bonusBtn).innerHTML = ICONS.gift;
+    h('i', 'dot hidden', '', this.bonusBtn);
+
+    this.tutEl = h('div', 'tut hidden', '', root);
+    this.tutText = h('span', '', '', this.tutEl);
+    this.label(
+      button('tut-skip', '', this.tutEl, () => api.skipTutorial()),
+      'tut.skip',
+    );
+    this.fpsEl = h('div', 'fps hidden', '', root);
 
     this.placeBar = h('div', 'place-bar hidden', '', root);
     this.placeText = h('span', '', '', this.placeBar);
@@ -242,6 +305,12 @@ export class UI {
     this.buffEl.classList.toggle('hidden', buff <= 0);
     if (buff > 0)
       setText(this.buffEl, t('hud.buffTap', { m: ENCOUNTER.minstrelTapMult, s: Math.ceil(buff) }));
+    const dbl = doubleLeft(s);
+    this.doubleEl.classList.toggle('hidden', dbl <= 0);
+    if (dbl > 0) setText(this.doubleEl, t('hud.buffDouble', { t: fmtTime(dbl) }));
+    this.bonusBtn.lastElementChild!.classList.toggle('hidden', !dailyStatus(s, this.api.today()).ready);
+    this.updateTutorial(s);
+    this.fpsEl.classList.toggle('hidden', !s.settings.fps);
     const sky = skyAt(s.clock);
     const ico = sky.night ? 'moon' : 'sun';
     if (this.seasonIco.dataset.k !== ico) {
@@ -257,7 +326,8 @@ export class UI {
     if (warn) setText(this.warnEl, t(`season.warn.${nextSeason(s.clock).id}`));
     this.hint.classList.toggle(
       'hidden',
-      s.stats.taps >= 8 || this.sheetKind !== 'none' || this.placing !== null,
+      // Подсказку «Тапай!» заменяет первый шаг обучения.
+      s.stats.taps >= 8 || tutorialStep(s) !== null || this.sheetKind !== 'none' || this.placing !== null,
     );
     this.refreshSheet();
     this.refreshOverlay();
@@ -530,6 +600,10 @@ export class UI {
     build(h('div', 'panel', '', o));
   }
 
+  get overlayOpen(): boolean {
+    return !this.overlay.classList.contains('hidden');
+  }
+
   hideOverlay(): void {
     this.overlay.classList.add('hidden');
     this.refreshOverlay = () => {};
@@ -542,10 +616,12 @@ export class UI {
       h('div', 'logo', '👑', box);
       h('h1', '', t('menu.title'), box);
       button('btn primary wide', t(hasProgress ? 'menu.continue' : 'menu.play'), box, () => this.api.play());
-      if (this.api.state().kingdoms.length > 1 || hasProgress)
-        button('btn wide', t('menu.kingdoms'), box, () =>
-          this.showKingdoms(() => this.showMenu(hasProgress)),
-        );
+      const back = () => this.showMenu(hasProgress);
+      const grid = h('div', 'menu-grid', '', box);
+      button('btn', t('menu.kingdoms'), grid, () => this.showKingdoms(back));
+      button('btn', t('menu.bonuses'), grid, () => this.showBonuses(back));
+      button('btn', t('menu.achievements'), grid, () => this.showAchievements(back));
+      button('btn', t('menu.settings'), grid, () => this.showSettings(back));
       h('h3', '', t('menu.language'), box);
       const row = h('div', 'row', '', box);
       for (const l of ['ru', 'en'] as Lang[]) {
@@ -667,16 +743,265 @@ export class UI {
     });
   }
 
-  showOffline(g: OfflineGain, onCollect: () => void): void {
+  /** `onCollect(mult)` — забрать; ×2 за рекламу там, где она есть. */
+  showOffline(g: OfflineGain, onCollect: (mult: number) => void): void {
     this.showOverlay((box) => {
       h('h2', '', t('offline.title'), box);
       h('p', '', t('offline.body'), box);
       const c = h('div', 'costs big', '', box);
       costHtml(c, { gold: g.gold, res: g.res }, Infinity, Infinity);
-      button('btn primary wide', t('offline.ok'), box, () => {
+      const done = (mult: number) => {
         this.hideOverlay();
-        onCollect();
+        onCollect(mult);
+      };
+      if (this.api.hasAds()) {
+        const ad = button('btn primary wide', t('offline.double'), box, () => {
+          ad.disabled = true;
+          void this.api.watchAd().then((ok) => {
+            if (ok) return done(BONUS.offlineAdMult);
+            ad.disabled = false;
+            this.toast(t('bonus.adFail'));
+          });
+        });
+      }
+      button('btn wide', t('offline.ok'), box, () => done(1));
+    });
+  }
+
+  // ---------- обучение ----------
+
+  private updateTutorial(s: GameState): void {
+    const step = tutorialStep(s);
+    // Не мешаем стройке и открытым окнам.
+    const show = step !== null && this.placing === null && this.overlay.classList.contains('hidden');
+    this.tutEl.classList.toggle('hidden', !show);
+    const key = show ? `${step}|${getLang()}` : '';
+    if (key === this.tutKey) return;
+    this.tutKey = key;
+    for (const el of Object.values(this.glows)) el.classList.remove('glow');
+    if (!show) return;
+    setText(this.tutText, t(`tut.${step}`));
+    const target = step === 'house' || step === 'farm' ? 'build' : step;
+    this.glows[target]?.classList.add('glow');
+  }
+
+  /** Шаг сменился: короткая похвала после последнего. */
+  tutorialChanged(): void {
+    if (tutorialStep(this.api.state()) === null) this.toast(t('tut.done'), 'epoch');
+  }
+
+  setFps(fps: number): void {
+    setText(this.fpsEl, `${Math.round(fps)} FPS`);
+  }
+
+  // ---------- бонусы ----------
+
+  showBonuses(back: () => void): void {
+    this.closeSheet();
+    this.showOverlay((box) => {
+      box.classList.add('scroll');
+      this.screenHead(box, ICONS.gift, t('bonus.title'), back);
+      h('h3', '', t('bonus.daily'), box);
+      const days = h('div', 'days', '', box);
+      const tiles = DAILY.map((r, i) => {
+        const tile = h('div', 'day', '', days);
+        h('b', '', t('bonus.day', { n: i + 1 }), tile);
+        const v = h('small', '', '', tile);
+        return { tile, v, r };
       });
+      const claim = button('btn primary wide', t('bonus.claim'), box, () => this.api.claimDaily());
+      const next = h('p', 'desc center', '', box);
+
+      let ad: (() => void) | null = null;
+      if (this.api.hasAds()) {
+        h('h3', '', t('bonus.ads'), box);
+        const dbl = this.adRow(box, t('bonus.double'), () => this.api.rewardDouble());
+        const gift = this.adRow(box, '', () => this.api.rewardGift());
+        h('small', 'desc center block', t('bonus.adNote'), box);
+        ad = () => {
+          const st = this.api.state();
+          const left = doubleLeft(st);
+          setText(dbl.sub, left > 0 ? t('bonus.doubleActive', { t: fmtTime(left) }) : '');
+          dbl.btn.disabled = dbl.busy() || left + BONUS.doubleSec > BONUS.doubleMaxSec;
+          const wait = giftLeft(st);
+          setText(gift.title, t('bonus.gift', { v: fmt(giftValue(st).gold) }));
+          setText(gift.sub, wait > 0 ? t('bonus.giftWait', { t: fmtTime(wait) }) : '');
+          gift.btn.disabled = gift.busy() || wait > 0;
+        };
+      }
+      button('btn wide', t('kingdoms.back'), box, back);
+
+      this.refreshOverlay = () => {
+        const st = this.api.state();
+        const d = dailyStatus(st, this.api.today());
+        tiles.forEach((x, i) => {
+          x.tile.classList.toggle('got', d.ready ? i < d.day : i <= d.day);
+          x.tile.classList.toggle('now', d.ready && i === d.day);
+          setText(x.v, rewardText(rewardValue(st, x.r)));
+        });
+        claim.classList.toggle('hidden', !d.ready);
+        next.classList.toggle('hidden', d.ready);
+        setText(next, t('bonus.next', { n: ((d.day + 1) % DAILY.length) + 1 }));
+        ad?.();
+      };
+      this.refreshOverlay();
+    });
+  }
+
+  /** Строка rewarded-бонуса: подпись + понятная кнопка «Посмотреть рекламу». */
+  private adRow(box: HTMLElement, title: string, grant: () => void) {
+    const row = h('div', 'ad-row', '', box);
+    const text = h('div', '', '', row);
+    const tl = h('b', '', title, text);
+    const sub = h('small', '', '', text);
+    let busy = false;
+    const btn = button('btn primary', t('bonus.watch'), row, () => {
+      busy = btn.disabled = true;
+      void this.api.watchAd().then((ok) => {
+        busy = false;
+        if (ok) grant();
+        else this.toast(t('bonus.adFail'));
+      });
+    });
+    return { title: tl, sub, btn, busy: () => busy };
+  }
+
+  private screenHead(box: HTMLElement, icon: string, title: string, back: () => void): void {
+    const head = h('div', 'sheet-head', '', box);
+    h('i', 'bico', '', head).innerHTML = icon;
+    h('h2', '', title, head);
+    button('x', '✕', head, back);
+  }
+
+  // ---------- достижения и статистика ----------
+
+  showAchievements(back: () => void): void {
+    this.closeSheet();
+    this.showOverlay((box) => {
+      box.classList.add('scroll');
+      this.screenHead(box, ICONS.trophy, t('ach.title'), back);
+      const count = h('p', 'desc', '', box);
+      const list = h('div', 'ach-list', '', box);
+      const rows = ACHIEVEMENTS.map((def) => {
+        const row = h('div', 'ach', '', list);
+        h('i', 'ico', '', row).innerHTML = ICONS.trophy;
+        const text = h('div', '', '', row);
+        h('b', '', t(`ach.list.${def.id}.name`), text);
+        h('small', '', t(`ach.metric.${def.metric}`, { n: fmt(def.goal) }), text);
+        const prog = h('small', 'prog', '', row);
+        return { def, row, prog };
+      });
+      h('h3', '', t('ach.stats'), box);
+      const stats = h('dl', 'stats', '', box);
+      const st0 = () => this.api.state();
+      const statRows: [string, () => string][] = [
+        ['taps', () => fmt(st0().stats.taps)],
+        ['crits', () => fmt(st0().stats.crits)],
+        ['built', () => fmt(st0().stats.built)],
+        ['upgrades', () => fmt(st0().stats.upgrades)],
+        ['events', () => fmt(st0().stats.events)],
+        ['goldEarned', () => fmt(metric(st0(), 'goldEarned'))],
+        ['kingdoms', () => String(st0().kingdoms.length)],
+        ['renown', () => String(st0().renown)],
+        ['bestStreak', () => String(st0().stats.bestStreak)],
+        ['playTime', () => fmtTime(st0().stats.playTime)],
+      ];
+      const vals = statRows.map(([key, get]) => {
+        h('dt', '', t(`stat.${key}`), stats);
+        return [h('dd', '', '', stats), get] as const;
+      });
+      button('btn wide', t('kingdoms.back'), box, back);
+
+      this.refreshOverlay = () => {
+        const st = this.api.state();
+        for (const r of rows) {
+          const done = st.achievements.includes(r.def.id);
+          r.row.classList.toggle('done', done);
+          const v = Math.min(r.def.goal, metric(st, r.def.metric));
+          setText(r.prog, done ? '✓' : t('ach.progress', { a: fmt(v), b: fmt(r.def.goal) }));
+        }
+        setText(count, t('ach.count', { a: st.achievements.length, b: ACHIEVEMENTS.length }));
+        for (const [el, get] of vals) setText(el, get());
+      };
+      this.refreshOverlay();
+    });
+  }
+
+  // ---------- настройки ----------
+
+  showSettings(back: () => void): void {
+    this.closeSheet();
+    let armed = false;
+    this.showOverlay((box) => {
+      box.classList.add('scroll', 'settings');
+      const st = this.api.state().settings;
+      this.screenHead(box, ICONS.gear, t('settings.title'), back);
+      const field = (key: string) => {
+        const row = h('div', 'set-row', '', box);
+        h('span', '', t(key), row);
+        return h('div', 'seg', '', row);
+      };
+      const seg = <T extends string>(
+        key: string,
+        opts: T[],
+        cur: T,
+        label: (v: T) => string,
+        set: (v: T) => void,
+      ) => {
+        const el = field(key);
+        for (const v of opts) {
+          const b = button('btn' + (v === cur ? ' on' : ''), label(v), el, () => {
+            set(v);
+            this.showSettings(back);
+          });
+          b.setAttribute('aria-pressed', String(v === cur));
+        }
+      };
+      seg<Lang>(
+        'settings.language',
+        ['ru', 'en'],
+        getLang(),
+        (v) => v.toUpperCase(),
+        (v) => this.api.setLang(v),
+      );
+      const slider = (key: string, prop: 'sound' | 'music') => {
+        const input = h('input', '', '', field(key));
+        input.type = 'range';
+        input.min = '0';
+        input.max = '100';
+        input.value = String(Math.round(st[prop] * 100));
+        input.setAttribute('aria-label', t(key));
+        input.addEventListener('change', () => this.api.setSettings({ [prop]: Number(input.value) / 100 }));
+      };
+      slider('settings.sound', 'sound');
+      slider('settings.music', 'music');
+      seg(
+        'settings.graphics',
+        QUALITIES,
+        st.quality,
+        (v) => t(`settings.quality.${v}`),
+        (v) => this.api.setSettings({ quality: v }),
+      );
+      const toggle = (key: string, prop: 'shadows' | 'vibration' | 'fps') =>
+        seg(
+          key,
+          ['on', 'off'],
+          st[prop] ? 'on' : 'off',
+          (v) => t(`settings.${v}`),
+          (v) => this.api.setSettings({ [prop]: v === 'on' }),
+        );
+      toggle('settings.shadows', 'shadows');
+      toggle('settings.vibration', 'vibration');
+      toggle('settings.fps', 'fps');
+
+      const reset = button('btn danger wide', t('settings.reset'), box, () => {
+        if (armed) return this.api.resetProgress();
+        armed = true;
+        setText(reset, t('settings.resetConfirm'));
+      });
+      h('p', 'desc center', t('settings.about'), box);
+      h('small', 'desc center block', t('settings.version', { v: version }), box);
+      button('btn wide', t('kingdoms.back'), box, back);
     });
   }
 }

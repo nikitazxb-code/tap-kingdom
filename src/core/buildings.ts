@@ -138,6 +138,7 @@ export function build(s: GameState, type: BuildingId, plot: number): Building | 
   const p = plotOf(k, plot)!;
   const b: Building = { id: k.nextId++, type, x: p.x, z: p.z, rot: p.rot, level: 1 };
   k.buildings.push(b);
+  s.stats.built++;
   return b;
 }
 
@@ -157,6 +158,7 @@ export function upgrade(s: GameState, id: number): { ok: boolean; tierUp: boolea
   pay(k, upgradeCost(k, b, getModifiers(s)));
   const before = tierOf(b.level);
   b.level++;
+  s.stats.upgrades++;
   return { ok: true, tierUp: tierOf(b.level) !== before };
 }
 
@@ -191,5 +193,6 @@ export function upgradeHall(s: GameState): { ok: boolean; tierUp: boolean } {
   pay(k, hallUpgradeCost(k, getModifiers(s)));
   const before = tierOf(k.hallLevel);
   k.hallLevel++;
+  s.stats.upgrades++;
   return { ok: true, tierUp: tierOf(k.hallLevel) !== before };
 }

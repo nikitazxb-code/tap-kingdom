@@ -740,12 +740,27 @@ button {
 
 /* ---------- карта королевств ---------- */
 
-.panel.kingdoms {
+.panel.kingdoms,
+.panel.scroll {
   width: min(440px, 100%);
   max-height: calc(100% - var(--safe-t) - var(--safe-b));
   overflow-y: auto;
   text-align: left;
   -webkit-overflow-scrolling: touch;
+}
+
+.panel.scroll .sheet-head h2 {
+  flex: 1;
+}
+
+.panel.scroll .bico {
+  width: 36px;
+  height: 36px;
+  display: block;
+}
+
+.panel .btn.wide + .btn.wide {
+  margin-top: 8px;
 }
 
 .kingdoms .sheet-head h2 {
@@ -908,4 +923,271 @@ button {
 .kdone {
   text-align: center;
   font-weight: 800;
+}
+
+/* ---------- меню и мета ---------- */
+
+.menu-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.center {
+  text-align: center;
+}
+
+.block {
+  display: block;
+}
+
+/* Подарок справа: точка — есть несобранная награда дня. */
+.side-btn {
+  position: absolute;
+  right: calc(10px + var(--safe-r));
+  top: calc(104px + var(--safe-t));
+  width: 52px;
+  height: 52px;
+  padding: 8px;
+  background: var(--parch);
+  border: 3px solid var(--wood);
+  border-radius: 16px;
+  box-shadow: 0 3px 0 var(--wood-dark);
+}
+
+.side-btn .ico {
+  width: 100%;
+  height: 100%;
+}
+
+.side-btn .dot {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  background: var(--red);
+  animation: pulse-dot 1s ease-in-out infinite alternate;
+}
+
+@keyframes pulse-dot {
+  to {
+    transform: scale(1.25);
+  }
+}
+
+.fps {
+  position: absolute;
+  left: calc(10px + var(--safe-l));
+  top: calc(104px + var(--safe-t));
+  padding: 2px 6px;
+  font: 12px/1.2 monospace;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.5);
+  border-radius: 6px;
+  pointer-events: none !important;
+}
+
+/* Обучение: плашка над нижней панелью, цель подсвечена. */
+.tut {
+  position: absolute;
+  left: 50%;
+  bottom: calc(84px + var(--safe-b));
+  transform: translateX(-50%);
+  width: min(420px, calc(100% - 24px));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 14px;
+  color: #fff;
+  font-weight: 700;
+  font-size: 15px;
+  background: rgba(74, 47, 23, 0.92);
+  border-radius: 14px;
+}
+
+.tut span {
+  flex: 1;
+}
+
+.tut-skip {
+  min-height: 44px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 10px;
+  font-size: 13px;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.glow {
+  animation: glow 1s ease-in-out infinite alternate;
+}
+
+@keyframes glow {
+  to {
+    box-shadow:
+      0 0 0 4px #ffd75e,
+      0 0 18px 6px rgba(255, 215, 94, 0.8);
+  }
+}
+
+/* Ежедневные награды: 7 плиток. */
+.days {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 4px;
+  text-align: center;
+  border: 2px solid var(--parch-dark);
+  border-radius: 10px;
+  background: #fbf1d6;
+}
+
+.day:last-child {
+  grid-column: span 2;
+  background: #fff3c4;
+}
+
+.day b {
+  font-size: 13px;
+}
+
+.day small {
+  font-size: 11px;
+  line-height: 1.2;
+}
+
+.day.got {
+  opacity: 0.55;
+}
+
+.day.got b::after {
+  content: ' ✓';
+  color: var(--green);
+}
+
+.day.now {
+  border-color: var(--wood);
+  background: #ffe08a;
+}
+
+.ad-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.ad-row > div {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.ad-row small {
+  opacity: 0.8;
+}
+
+.ach-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ach {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: #fbf1d6;
+}
+
+.ach > div {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.ach .ico {
+  width: 26px;
+  height: 26px;
+  filter: grayscale(1);
+  opacity: 0.45;
+}
+
+.ach.done .ico {
+  filter: none;
+  opacity: 1;
+}
+
+.ach .prog {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ach.done .prog {
+  color: var(--green);
+  font-weight: 800;
+  font-size: 18px;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 12px;
+  margin: 0 0 12px;
+  font-size: 14px;
+}
+
+.stats dd {
+  margin: 0;
+  font-weight: 700;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.set-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+  font-weight: 700;
+}
+
+.seg {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.seg .btn {
+  min-height: 44px;
+  padding: 4px 10px;
+  font-size: 14px;
+}
+
+.seg .btn.on {
+  background: #ffd75e;
+  outline: 2px solid var(--wood);
+}
+
+.seg input[type='range'] {
+  width: 160px;
+  min-height: 44px;
+  accent-color: var(--wood);
 }

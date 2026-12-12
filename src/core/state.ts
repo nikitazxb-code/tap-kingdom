@@ -2,8 +2,9 @@ import type { BuildingId } from '../data/buildings';
 import type { Encounter } from './encounters';
 import { TIME } from '../data/time';
 import { getLayout } from './layout';
+import { TUTORIAL } from '../data/meta';
 
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 
 /** x/z/rot копируются с участка при постройке: рендер не зависит от раскладки. */
 export interface Building {
@@ -35,18 +36,34 @@ export interface Settings {
   music: number;
   shadows: boolean;
   quality: Quality;
+  vibration: boolean;
+  fps: boolean;
 }
 
 /** Время — в секундах активной игры (stats.playTime). */
 export interface Buffs {
   tapUntil: number; // менестрель: тап ×1.5
   residentAt: number; // когда снова можно получить бонус за жителя
+  incomeUntil: number; // rewarded: доход ×2
+  giftAt: number; // rewarded: когда снова доступен подарок
+}
+
+/** Серия ежедневных наград; день — номер локальных суток (core/meta.localDay). */
+export interface Daily {
+  streak: number;
+  lastDay: number; // -1 — ещё не забирал
 }
 
 export interface Stats {
   taps: number;
   crits: number;
   playTime: number;
+  built: number;
+  upgrades: number; // здания и ратуша
+  events: number;
+  seasons: number; // битовая маска увиденных сезонов
+  seasonViews: number; // открывал карточку сезона (обучение)
+  bestStreak: number;
 }
 
 /** Только JSON-типы: состояние целиком сериализуется в сохранение. */
@@ -63,6 +80,8 @@ export interface GameState {
   encounter: Encounter | null;
   nextEncounter: number; // 0 — запланировать при первом шаге
   buffs: Buffs;
+  achievements: string[];
+  daily: Daily;
   /** Часы мира, с: сутки и сезоны. Идут и офлайн (см. daynight.skipTime). */
   clock: number;
 }
@@ -79,12 +98,32 @@ export function createState(seed: number, now: number): GameState {
     kingdoms: [createKingdom(0)],
     active: 0,
     renown: 0,
-    stats: { taps: 0, crits: 0, playTime: 0 },
-    settings: { lang: null, sound: 0.8, music: 0.5, shadows: true, quality: 'auto' },
+    stats: {
+      taps: 0,
+      crits: 0,
+      playTime: 0,
+      built: 0,
+      upgrades: 0,
+      events: 0,
+      seasons: 0,
+      seasonViews: 0,
+      bestStreak: 0,
+    },
+    settings: {
+      lang: null,
+      sound: 0.8,
+      music: 0.5,
+      shadows: true,
+      quality: 'auto',
+      vibration: true,
+      fps: false,
+    },
     tutorial: 0,
     encounter: null,
     nextEncounter: 0,
-    buffs: { tapUntil: 0, residentAt: 0 },
+    buffs: { tapUntil: 0, residentAt: 0, incomeUntil: 0, giftAt: 0 },
+    achievements: [],
+    daily: { streak: 0, lastDay: -1 },
     clock: TIME.startDayFrac * TIME.daySec,
   };
 }
@@ -136,6 +175,14 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
     }));
     return { ...raw, kingdoms, version: 5 };
   },
+  // v5 → v6: мета (достижения, ежедневки, обучение). Новые поля добирает deserialize;
+  // кто уже строил — обучение не показываем, счётчик построек — по факту.
+  5(raw) {
+    const kingdoms = (raw.kingdoms ?? []) as { buildings?: unknown[] }[];
+    const built = kingdoms.reduce((n, k) => n + (k.buildings?.length ?? 0), 0);
+    const stats = { ...(raw.stats as object), built };
+    return { ...raw, stats, tutorial: built > 0 ? TUTORIAL.length : raw.tutorial, version: 6 };
+  },
 };
 
 export function migrate(raw: Raw): Raw {
@@ -158,6 +205,8 @@ export function deserialize(text: string, now: number): GameState {
   s.settings = { ...base.settings, ...s.settings };
   s.stats = { ...base.stats, ...s.stats };
   s.buffs = { ...base.buffs, ...s.buffs };
+  s.daily = { ...base.daily, ...s.daily };
+  if (!Array.isArray(s.achievements)) s.achievements = [];
   if (!Array.isArray(s.kingdoms) || s.kingdoms.length === 0) throw new Error('bad save: kingdoms');
   for (const k of s.kingdoms) {
     if (!Number.isFinite(k.gold) || !Number.isFinite(k.res) || !Array.isArray(k.buildings)) {

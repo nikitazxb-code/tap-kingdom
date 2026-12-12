@@ -8,7 +8,10 @@
     "continue": "Continue",
     "language": "Language",
     "resume": "Back to game",
-    "kingdoms": "Kingdoms"
+    "kingdoms": "Kingdoms",
+    "bonuses": "Bonuses",
+    "achievements": "Achievements",
+    "settings": "Settings"
   },
   "hud": {
     "perSec": "{v}/s",
@@ -19,7 +22,9 @@
     "res": "Resources",
     "pop": "Population",
     "buffTap": "♪ tap ×{m} · {s} s",
-    "kingdoms": "Lands"
+    "kingdoms": "Lands",
+    "bonuses": "Bonuses",
+    "buffDouble": "×2 income · {t}"
   },
   "build": {
     "title": "Build",
@@ -113,12 +118,17 @@
     "wallDone": "The wall is complete!",
     "founded": "Kingdom \"{name}\" founded!",
     "renown": "+{n} Renown — all income +{p} %",
-    "switched": "Welcome to \"{name}\""
+    "switched": "Welcome to \"{name}\"",
+    "achievement": "Achievement: {name}!",
+    "daily": "Daily reward: {v}",
+    "gift": "Gift: {v}",
+    "double": "Income ×2!"
   },
   "offline": {
     "title": "While you were away…",
     "body": "Your kingdom earned:",
-    "ok": "Collect"
+    "ok": "Collect",
+    "double": "×2 for an ad"
   },
   "tier": {
     "0": "Village",
@@ -241,5 +251,152 @@
       "name": "Northern Lands",
       "desc": "Snow all year round."
     }
+  },
+  "reward": {
+    "gold": "+{v} gold",
+    "res": "+{v} resources",
+    "renown": "+{v} Renown"
+  },
+  "bonus": {
+    "title": "Bonuses",
+    "daily": "Daily reward",
+    "day": "Day {n}",
+    "claim": "Claim",
+    "next": "Come back tomorrow — day {n}",
+    "ads": "Rewards for ads",
+    "double": "×2 income for 2 minutes",
+    "doubleActive": "Active for {t}",
+    "gift": "Gift: {v} gold",
+    "giftWait": "Again in {t}",
+    "watch": "▶ Watch an ad",
+    "adFail": "Ad unavailable — try later",
+    "adNote": "Ads only when you choose."
+  },
+  "ach": {
+    "title": "Achievements",
+    "stats": "Statistics",
+    "progress": "{a} / {b}",
+    "done": "Earned",
+    "count": "Unlocked: {a} of {b}",
+    "list": {
+      "tap100": {
+        "name": "First Blisters"
+      },
+      "tap10k": {
+        "name": "Hammer Finger"
+      },
+      "crit50": {
+        "name": "Lucky Strike"
+      },
+      "build1": {
+        "name": "First Stone"
+      },
+      "build25": {
+        "name": "Builder"
+      },
+      "build100": {
+        "name": "Architect"
+      },
+      "upg50": {
+        "name": "Jack of All Trades"
+      },
+      "hall5": {
+        "name": "Village"
+      },
+      "hall10": {
+        "name": "Town"
+      },
+      "hall15": {
+        "name": "Castle"
+      },
+      "hall20": {
+        "name": "Stronghold"
+      },
+      "pop50": {
+        "name": "Busy Street"
+      },
+      "pop200": {
+        "name": "Crowded Town"
+      },
+      "gold1m": {
+        "name": "Millionaire"
+      },
+      "gold1b": {
+        "name": "Treasury to the Sky"
+      },
+      "events10": {
+        "name": "Welcome Guest"
+      },
+      "seasons4": {
+        "name": "All Year Round"
+      },
+      "kingdom2": {
+        "name": "New Lands"
+      },
+      "kingdom6": {
+        "name": "Empire"
+      },
+      "daily7": {
+        "name": "Loyal to the Crown"
+      }
+    },
+    "metric": {
+      "taps": "Taps: {n}",
+      "crits": "Crits: {n}",
+      "built": "Buildings: {n}",
+      "upgrades": "Upgrades: {n}",
+      "hall": "Town hall lv {n}",
+      "pop": "Population {n}",
+      "goldEarned": "Earn {n} gold",
+      "events": "Events: {n}",
+      "seasons": "Live through {n} seasons",
+      "kingdoms": "Kingdoms: {n}",
+      "streak": "Daily reward {n} days in a row"
+    }
+  },
+  "stat": {
+    "taps": "Taps",
+    "crits": "Crits",
+    "built": "Buildings built",
+    "upgrades": "Upgrades",
+    "events": "Events caught",
+    "playTime": "Time played",
+    "goldEarned": "Gold earned",
+    "kingdoms": "Kingdoms",
+    "renown": "Renown",
+    "bestStreak": "Best reward streak",
+    "achievements": "Achievements"
+  },
+  "settings": {
+    "title": "Settings",
+    "language": "Language",
+    "sound": "Sounds",
+    "music": "Music",
+    "graphics": "Graphics",
+    "shadows": "Shadows",
+    "vibration": "Vibration",
+    "fps": "Show FPS",
+    "on": "On",
+    "off": "Off",
+    "reset": "Reset progress",
+    "resetConfirm": "Sure? Tap again — everything is lost",
+    "version": "Version {v}",
+    "about": "Tap Kingdom — an idle clicker about a cartoon Middle Ages.",
+    "quality": {
+      "auto": "Auto",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High"
+    }
+  },
+  "tut": {
+    "tap": "Tap the town hall 5 times — that is gold!",
+    "house": "Build a house: \"Build\" → House",
+    "farm": "Now a farm — it makes resources",
+    "upgrade": "Tap a building and upgrade it",
+    "season": "Tap the season badge: each has its own perks",
+    "hall": "Upgrade the town hall to unlock new buildings",
+    "done": "Well done! You rule from here.",
+    "skip": "Skip"
   }
 }

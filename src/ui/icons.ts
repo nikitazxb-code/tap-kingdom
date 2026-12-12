@@ -23,6 +23,15 @@ export const ICONS = {
   crown: svg(
     '<path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z" fill="#f2c94c" stroke="#8a5a12" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="15" r="1.6" fill="#c23b3b"/>',
   ),
+  gift: svg(
+    '<rect x="3" y="9" width="18" height="12" rx="1.5" fill="#c23b3b" stroke="#6b1f1f" stroke-width="1.6"/><rect x="2" y="7" width="20" height="4" rx="1" fill="#e05252" stroke="#6b1f1f" stroke-width="1.6"/><path d="M12 7v14" stroke="#f2c94c" stroke-width="3"/><path d="M12 7c-2-4-6-4-6-1s6 1 6 1 6 2 6-1-4-3-6 1z" fill="#f2c94c" stroke="#8a5a12" stroke-width="1.2"/>',
+  ),
+  trophy: svg(
+    '<path d="M7 3h10v5a5 5 0 0 1-10 0z" fill="#f2c94c" stroke="#8a5a12" stroke-width="1.6"/><path d="M7 5H4a3 3 0 0 0 3 4M17 5h3a3 3 0 0 1-3 4" fill="none" stroke="#8a5a12" stroke-width="1.6"/><path d="M10 13h4l1 5H9z" fill="#d9a93a" stroke="#8a5a12" stroke-width="1.4"/><rect x="7" y="18" width="10" height="3" rx="1" fill="#8a5a12"/>',
+  ),
+  gear: svg(
+    '<circle cx="12" cy="12" r="7" fill="#b7aa93" stroke="#4a2f17" stroke-width="1.6" stroke-dasharray="3 2.5"/><circle cx="12" cy="12" r="4.5" fill="#d8ccb4" stroke="#4a2f17" stroke-width="1.6"/><circle cx="12" cy="12" r="1.8" fill="#4a2f17"/>',
+  ),
   menu: svg('<path d="M4 6h16M4 12h16M4 18h16" stroke="#4a2f17" stroke-width="2.5" stroke-linecap="round"/>'),
 };
 

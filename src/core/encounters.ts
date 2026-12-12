@@ -78,6 +78,7 @@ export function claimEncounter(s: GameState): Claim | null {
   const e = s.encounter;
   if (!e) return null;
   s.encounter = null;
+  s.stats.events++;
   const k = activeKingdom(s);
   const m = getModifiers(s);
   const rate = computeRates(k, m).gold;
