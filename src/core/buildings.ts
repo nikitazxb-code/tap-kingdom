@@ -1,6 +1,7 @@
 import { BALANCE as B, TIER_LEVELS } from '../data/balance';
 import { BUILDINGS, BUILDING_ORDER, type BuildingId } from '../data/buildings';
 import { getModifiers, sumEffect, type Modifiers } from './economy';
+import { getLayout, plotInside, townRadius, type Plot } from './layout';
 import { activeKingdom, type Building, type GameState, type Kingdom } from './state';
 
 export interface Cost {
@@ -26,26 +27,52 @@ export function unlocksAt(hallLevel: number): BuildingId[] {
   return BUILDING_ORDER.filter((id) => BUILDINGS[id].unlockHall === hallLevel);
 }
 
-/** Сторона сетки: координаты клеток в [-size/2, size/2), ратуша занимает 2×2 в центре. */
-export function gridSize(hallLevel: number): number {
-  return Math.min(B.gridMax, B.gridBase + 2 * Math.floor((hallLevel - 1) / 2));
+/** Ближайшее здание к точке в пределах `r`. */
+export function buildingNear(k: Kingdom, x: number, z: number, r = 0.6): Building | undefined {
+  let best: Building | undefined;
+  let bd = r * r;
+  for (const b of k.buildings) {
+    const d = (b.x - x) ** 2 + (b.z - z) ** 2;
+    if (d < bd) {
+      bd = d;
+      best = b;
+    }
+  }
+  return best;
 }
 
-export function isHallCell(x: number, z: number): boolean {
-  return (x === -1 || x === 0) && (z === -1 || z === 0);
+export function plotOf(k: Kingdom, i: number): Plot | undefined {
+  return getLayout(k.location).plots[i];
 }
 
-export function buildingAt(k: Kingdom, x: number, z: number): Building | undefined {
-  return k.buildings.find((b) => b.x === x && b.z === z);
+/** Участок внутри стены и не занят. */
+export function canPlace(k: Kingdom, i: number): boolean {
+  const l = getLayout(k.location);
+  const p = l.plots[i];
+  return !!p && plotInside(l, p, townRadius(k.hallLevel)) && !buildingNear(k, p.x, p.z, 0.3);
 }
 
-export function inGrid(k: Kingdom, x: number, z: number): boolean {
-  const h = gridSize(k.hallLevel) / 2;
-  return x >= -h && x < h && z >= -h && z < h;
+/** Ближайший свободный участок к точке земли (тап в режиме стройки). */
+export function nearestFreePlot(k: Kingdom, x: number, z: number, maxD = 0.9): number | null {
+  const plots = getLayout(k.location).plots;
+  let best: number | null = null;
+  let bd = maxD * maxD;
+  for (let i = 0; i < plots.length; i++) {
+    const d = (plots[i].x - x) ** 2 + (plots[i].z - z) ** 2;
+    if (d < bd && canPlace(k, i)) {
+      bd = d;
+      best = i;
+    }
+  }
+  return best;
 }
 
-export function canPlace(k: Kingdom, x: number, z: number): boolean {
-  return inGrid(k, x, z) && !isHallCell(x, z) && !buildingAt(k, x, z);
+/** Индексы свободных участков внутри стены. */
+export function freePlots(k: Kingdom): number[] {
+  const out: number[] = [];
+  const n = getLayout(k.location).plots.length;
+  for (let i = 0; i < n; i++) if (canPlace(k, i)) out.push(i);
+  return out;
 }
 
 export function countOf(k: Kingdom, type: BuildingId): number {
@@ -103,12 +130,13 @@ function pay(k: Kingdom, c: Cost): void {
   k.res -= c.res;
 }
 
-export function build(s: GameState, type: BuildingId, x: number, z: number): Building | null {
+export function build(s: GameState, type: BuildingId, plot: number): Building | null {
   const k = activeKingdom(s);
   const cost = buildCost(k, type, getModifiers(s));
-  if (!isUnlocked(k, type) || !canPlace(k, x, z) || k.gold < cost) return null;
+  if (!isUnlocked(k, type) || !canPlace(k, plot) || k.gold < cost) return null;
   k.gold -= cost;
-  const b: Building = { id: k.nextId++, type, x, z, level: 1 };
+  const p = plotOf(k, plot)!;
+  const b: Building = { id: k.nextId++, type, x: p.x, z: p.z, rot: p.rot, level: 1 };
   k.buildings.push(b);
   return b;
 }

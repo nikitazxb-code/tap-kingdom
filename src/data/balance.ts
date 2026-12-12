@@ -29,8 +29,10 @@ export const BALANCE = {
   hallResGrowth: 2.5,
   hallBuildingsPerLevel: 2, // нужно зданий для апгрейда до L: (L−1)·k
 
-  gridBase: 10,
-  gridMax: 18,
+  // Радиус земель (стены): растёт на каждом нечётном уровне ратуши.
+  townRadiusBase: 5,
+  townRadiusStep: 0.8,
+  townRadiusMax: 12.2,
 
   renownBonus: 0.02,
 
@@ -44,3 +46,14 @@ export const BALANCE = {
 
 /** Тир внешнего вида по уровню здания (TZ §3.4). */
 export const TIER_LEVELS = [1, 5, 10, 15] as const;
+
+/**
+ * Стадии стены. Стадия появляется на уровне ратуши `start` и отстраивается
+ * долями сегментов до полного кольца на уровне `full` (TZ §3.3).
+ */
+export const WALL_STAGES = [
+  { id: 'fence', start: 1, full: 1 },
+  { id: 'palisade', start: 4, full: 7 },
+  { id: 'stone', start: 8, full: 11 },
+  { id: 'castle', start: 13, full: 17 },
+] as const;

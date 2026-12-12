@@ -1,4 +1,4 @@
-import { Group, InstancedMesh, Matrix4, type Material, type Object3D } from 'three';
+import { Group, InstancedMesh, Matrix4, Quaternion, Vector3, type Material, type Object3D } from 'three';
 import type { BuildingId } from '../data/buildings';
 import { buildingGeometry } from './models';
 
@@ -7,6 +7,7 @@ interface Slot {
   index: number;
   x: number;
   z: number;
+  rot: number;
 }
 
 const START_CAPACITY = 8;
@@ -21,6 +22,10 @@ export class BuildingBatch {
   private readonly ids = new Map<string, number[]>(); // key → id здания по индексу инстанса
   private readonly slots = new Map<number, Slot>();
   private readonly m = new Matrix4();
+  private readonly q = new Quaternion();
+  private readonly p = new Vector3();
+  private readonly s = new Vector3();
+  private static readonly UP = new Vector3(0, 1, 0);
 
   constructor(private readonly mat: Material) {}
 
@@ -50,14 +55,15 @@ export class BuildingBatch {
     return this.slots.has(id);
   }
 
-  add(id: number, type: BuildingId, tier: number, x: number, z: number): void {
+  /** x/z — центр участка, rot — поворот фасада к дороге. */
+  add(id: number, type: BuildingId, tier: number, x: number, z: number, rot = 0): void {
     const key = `${type}:${tier}`;
     const mesh = this.mesh(key, type, tier);
     const list = this.ids.get(key)!;
     const index = list.length;
     list.push(id);
     mesh.count = list.length;
-    this.slots.set(id, { key, index, x: x + 0.5, z: z + 0.5 });
+    this.slots.set(id, { key, index, x, z, rot });
     this.setScale(id, 1, 1, 1);
   }
 
@@ -86,14 +92,15 @@ export class BuildingBatch {
     const s = this.slots.get(id);
     if (!s || s.key === `${type}:${tier}`) return;
     this.remove(id);
-    this.add(id, type, tier, s.x - 0.5, s.z - 0.5);
+    this.add(id, type, tier, s.x, s.z, s.rot);
   }
 
   setScale(id: number, sx: number, sy: number, sz: number): void {
     const s = this.slots.get(id);
     if (!s) return;
     const mesh = this.meshes.get(s.key)!;
-    this.m.makeScale(sx, sy, sz).setPosition(s.x, 0, s.z);
+    this.q.setFromAxisAngle(BuildingBatch.UP, s.rot);
+    this.m.compose(this.p.set(s.x, 0, s.z), this.q, this.s.set(sx, sy, sz));
     mesh.setMatrixAt(s.index, this.m);
     mesh.instanceMatrix.needsUpdate = true;
     mesh.boundingSphere = null;

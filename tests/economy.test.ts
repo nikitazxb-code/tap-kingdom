@@ -18,7 +18,7 @@ describe('economy', () => {
   it('forge adds 15% per level to tap', () => {
     const s = fresh();
     const k = activeKingdom(s);
-    k.buildings.push({ id: 1, type: 'forge', x: 2, z: 2, level: 2 });
+    k.buildings.push({ id: 1, type: 'forge', x: 2, z: 2, rot: 0, level: 2 });
     expect(tapValue(k, getModifiers(s))).toBeCloseTo(1.3);
   });
 
@@ -56,8 +56,8 @@ describe('economy', () => {
     const s = fresh();
     const k = activeKingdom(s);
     k.gold = 1000;
-    build(s, 'house', 2, 2);
-    build(s, 'farm', 3, 2);
+    build(s, 'house', 0);
+    build(s, 'farm', 1);
     const r = computeRates(k, getModifiers(s));
     expect(r.gold).toBeCloseTo(0.2);
     expect(r.res).toBeCloseTo(0.5);
@@ -71,8 +71,8 @@ describe('economy', () => {
     const s = fresh();
     const k = activeKingdom(s);
     k.hallLevel = 2;
-    k.buildings.push({ id: 1, type: 'farm', x: 2, z: 2, level: 1 }); // 0.5 R/s
-    k.buildings.push({ id: 2, type: 'market', x: 3, z: 2, level: 1 }); // cap 2 R/s
+    k.buildings.push({ id: 1, type: 'farm', x: 2, z: 2, rot: 0, level: 1 }); // 0.5 R/s
+    k.buildings.push({ id: 2, type: 'market', x: 3, z: 2, rot: 0, level: 1 }); // cap 2 R/s
     const r = computeRates(k, getModifiers(s));
     expect(r.res).toBeCloseTo(0);
     expect(r.gold).toBeCloseTo(1);
@@ -84,15 +84,15 @@ describe('economy', () => {
   it('tavern boosts income', () => {
     const s = fresh();
     const k = activeKingdom(s);
-    k.buildings.push({ id: 1, type: 'house', x: 2, z: 2, level: 1 });
-    k.buildings.push({ id: 2, type: 'tavern', x: 3, z: 2, level: 2 });
+    k.buildings.push({ id: 1, type: 'house', x: 2, z: 2, rot: 0, level: 1 });
+    k.buildings.push({ id: 2, type: 'tavern', x: 3, z: 2, rot: 0, level: 2 });
     expect(computeRates(k, getModifiers(s)).gold).toBeCloseTo(0.2 * 1.1);
   });
 
   it('tower auto-taps', () => {
     const s = fresh();
     const k = activeKingdom(s);
-    k.buildings.push({ id: 1, type: 'tower', x: 2, z: 2, level: 3 });
+    k.buildings.push({ id: 1, type: 'tower', x: 2, z: 2, rot: 0, level: 3 });
     expect(computeRates(k, getModifiers(s)).gold).toBeCloseTo(3);
   });
 
@@ -101,7 +101,7 @@ describe('economy', () => {
     const k = activeKingdom(s);
     k.gold = 1000;
     k.res = 1000;
-    const b = build(s, 'house', 2, 2)!;
+    const b = build(s, 'house', 0)!;
     const before = computeRates(k, getModifiers(s)).gold;
     expect(upgrade(s, b.id).ok).toBe(true);
     expect(computeRates(k, getModifiers(s)).gold).toBeGreaterThan(before * 2);

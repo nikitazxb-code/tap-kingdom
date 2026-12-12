@@ -25,7 +25,7 @@ describe('BuildingBatch', () => {
     for (let i = 0; i < 20; i++) {
       const p = posOf(batch, i);
       if (i === 3 || i === 19) expect(p).toBeNull();
-      else expect(p?.x).toBeCloseTo(i + 0.5);
+      else expect(p?.x).toBeCloseTo(i);
     }
     const meshes: InstancedMesh[] = [];
     batch.pickables(meshes);

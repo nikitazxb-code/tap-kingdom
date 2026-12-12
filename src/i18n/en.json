@@ -20,12 +20,12 @@
   },
   "build": {
     "title": "Build",
-    "placeHint": "Tap a free tile to build: {name}",
+    "placeHint": "Tap a free plot to build: {name}",
     "cancel": "Cancel",
     "locked": "Town hall lv. {lv}",
     "owned": "Built: {n}",
     "noGold": "Not enough gold",
-    "noSpace": "This tile is taken"
+    "noSpace": "No free plot here"
   },
   "card": {
     "level": "Level {lv}",
@@ -40,9 +40,10 @@
     "era": "Era: {name}",
     "nextEra": "Next era from level {lv}",
     "unlocks": "Unlocks: {list}",
-    "landGrow": "Land: {a} → {b}",
+    "landGrow": "Plots: {a} → {b}",
     "levelCap": "Building level cap: {a} → {b}",
-    "nextLevel": "At level {lv}:"
+    "nextLevel": "At level {lv}:",
+    "wall": "Wall: {name}"
   },
   "b": {
     "hall": {
@@ -104,7 +105,9 @@
     "hallUp": "Town hall level {lv}!",
     "saveError": "Could not save progress",
     "hallEra": "Town hall: {name}!",
-    "landGrew": "The land has grown: {n}×{n}!"
+    "landGrew": "The land has grown — the wall moved out!",
+    "wallStage": "Construction started: {name}",
+    "wallDone": "The wall is complete!"
   },
   "offline": {
     "title": "While you were away…",
@@ -122,5 +125,11 @@
     "1": "Stone Hall",
     "2": "Fortress",
     "3": "Castle"
+  },
+  "wall": {
+    "fence": "wattle fence",
+    "palisade": "palisade",
+    "stone": "stone wall",
+    "castle": "castle wall"
   }
 }

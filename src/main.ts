@@ -1,15 +1,18 @@
 import './ui/styles.css';
 import {
   build,
-  buildingAt,
+  buildingNear,
   buildCost,
-  canPlace,
   demolish,
-  gridSize,
+  freePlots,
+  nearestFreePlot,
+  plotOf,
   tierOf,
   upgrade,
   upgradeHall,
 } from './core/buildings';
+import { getLayout, wallKind } from './core/layout';
+import { WALL_STAGES } from './data/balance';
 import { addGold, doTap, getModifiers, tick } from './core/economy';
 import { FixedStep } from './core/loop';
 import { applyOffline, computeOffline, type OfflineGain } from './core/offline';
@@ -49,7 +52,7 @@ async function boot(): Promise<void> {
 
   let paused = false;
   let placing: BuildingId | null = null;
-  let pending: { x: number; z: number } | null = null;
+  let pending: number | null = null; // индекс участка под призраком
   let hiddenAt = 0;
   let pendingOffline: OfflineGain | null = null;
 
@@ -59,11 +62,29 @@ async function boot(): Promise<void> {
       ui.toast(t('toast.saveError'));
     });
 
+  const showFreePlots = () => {
+    const k = activeKingdom(state);
+    const plots = getLayout(k.location).plots;
+    scene.showPlots(placing ? freePlots(k).map((i) => plots[i]) : null);
+  };
+
   const setPlacing = (type: BuildingId | null) => {
     placing = type;
     pending = null;
     scene.setGhost(null);
+    showFreePlots();
     ui.setPlacing(type);
+  };
+
+  /** Призрак на ближайшем свободном участке; возвращает индекс участка. */
+  const ghostAt = (sx: number, sy: number): number | null => {
+    const g = scene.groundAt(sx, sy);
+    const k = activeKingdom(state);
+    const i = g ? nearestFreePlot(k, g.x, g.z) : null;
+    const p = i === null ? null : plotOf(k, i)!;
+    if (p) scene.setGhost(placing, p.x, p.z, p.rot, true);
+    else if (g) scene.setGhost(placing, g.x, g.z, 0, false);
+    return i;
   };
 
   const ui = new UI(document.getElementById('ui')!, {
@@ -102,10 +123,10 @@ async function boot(): Promise<void> {
       scene.puff('hall', r.tierUp ? 24 : 8, r.tierUp ? 1.4 : 1);
       if (r.tierUp) ui.toast(t('toast.hallEra', { name: t(`hallTier.${tierOf(k.hallLevel)}`) }), 'epoch');
       else ui.toast(t('toast.hallUp', { lv: k.hallLevel }));
-      if (grew) {
-        const n = gridSize(k.hallLevel);
-        ui.toast(t('toast.landGrew', { n }));
-      }
+      if (grew) ui.toast(t('toast.landGrew'));
+      const stage = WALL_STAGES.findIndex((w) => w.start === k.hallLevel);
+      if (stage > 0) ui.toast(t('toast.wallStage', { name: t(`wall.${WALL_STAGES[stage].id}`) }));
+      else if (wallKind(k.hallLevel, 0.99) !== wallKind(k.hallLevel - 1, 0.99)) ui.toast(t('toast.wallDone'));
       ui.cardChanged();
       save();
     },
@@ -144,18 +165,16 @@ async function boot(): Promise<void> {
     tap(x, y) {
       const p = scene.pick(x, y);
       if (placing) {
-        if (p?.kind !== 'cell') return void ui.toast(t('build.noSpace'));
-        const k = activeKingdom(state);
-        const ok = canPlace(k, p.x, p.z);
-        // Первый тап ставит призрак, второй по той же клетке — подтверждает.
-        if (!pending || pending.x !== p.x || pending.z !== p.z || !ok) {
-          pending = { x: p.x, z: p.z };
-          scene.setGhost(placing, p.x, p.z, ok);
-          if (!ok) ui.toast(t('build.noSpace'));
+        const plot = ghostAt(x, y);
+        if (plot === null) return void ui.toast(t('build.noSpace'));
+        // Первый тап ставит призрак, второй по тому же участку — подтверждает.
+        if (pending !== plot) {
+          pending = plot;
           return;
         }
+        const k = activeKingdom(state);
         const type = placing;
-        const b = build(state, type, p.x, p.z);
+        const b = build(state, type, plot);
         if (!b) return void ui.toast(t('build.noGold'));
         scene.sync(k);
         scene.bounce(b.id, 0.3);
@@ -165,15 +184,16 @@ async function boot(): Promise<void> {
         if (k.gold >= buildCost(k, type, getModifiers(state))) {
           pending = null;
           scene.setGhost(null);
+          showFreePlots();
         } else setPlacing(null);
         return;
       }
-      // Низкие модели (поле фермы) луч может пройти насквозь — смотрим и клетку под ним.
+      // Низкие модели (поле фермы) луч может пройти насквозь — ищем здание рядом с точкой.
       const id =
         p?.kind === 'building'
           ? p.id
-          : p?.kind === 'cell'
-            ? buildingAt(activeKingdom(state), p.x, p.z)?.id
+          : p?.kind === 'ground'
+            ? buildingNear(activeKingdom(state), p.x, p.z)?.id
             : undefined;
       if (id !== undefined) {
         scene.bounce(id);
@@ -182,10 +202,7 @@ async function boot(): Promise<void> {
     },
     hover(x, y) {
       if (!placing) return;
-      const p = scene.pick(x, y);
-      if (p?.kind !== 'cell') return;
-      pending = { x: p.x, z: p.z };
-      scene.setGhost(placing, p.x, p.z, canPlace(activeKingdom(state), p.x, p.z));
+      pending = ghostAt(x, y);
     },
     pan: (dx, dy) => scene.camera.pan(dx, dy, canvas.clientWidth),
     zoom: (f) => scene.camera.zoomBy(f),

@@ -10,7 +10,6 @@ import {
   upgradeBlock,
   upgradeCost,
   type Cost,
-  gridSize,
   nextTierLevel,
   tierOf,
   unlocksAt,
@@ -18,7 +17,8 @@ import {
 import { computeRates, getModifiers, levelFactor, population } from '../core/economy';
 import type { OfflineGain } from '../core/offline';
 import { activeKingdom, type GameState, type Lang } from '../core/state';
-import { BALANCE } from '../data/balance';
+import { plotCapacity } from '../core/layout';
+import { BALANCE, WALL_STAGES } from '../data/balance';
 import { BUILDINGS, BUILDING_ORDER, type BuildingId } from '../data/buildings';
 import { fmt, getLang, onLangChange, t } from '../i18n/i18n';
 import { button, h, setText } from './dom';
@@ -330,8 +330,10 @@ export class UI {
     const opens = unlocksAt(next);
     if (opens.length)
       h('li', '', t('card.unlocks', { list: opens.map((id) => t(`b.${id}.name`)).join(', ') }), list);
-    const [ga, gb] = [gridSize(level), gridSize(next)];
-    if (gb > ga) h('li', '', t('card.landGrow', { a: `${ga}×${ga}`, b: `${gb}×${gb}` }), list);
+    const [ga, gb] = [plotCapacity(k.location, level), plotCapacity(k.location, next)];
+    if (gb > ga) h('li', '', t('card.landGrow', { a: ga, b: gb }), list);
+    const stage = WALL_STAGES.findIndex((w) => w.start === next);
+    if (stage > 0) h('li', '', t('card.wall', { name: t(`wall.${WALL_STAGES[stage].id}`) }), list);
     const capNow = maxBuildingLevel(k);
     const capNext = maxBuildingLevel({ ...k, hallLevel: next });
     if (capNext > capNow) h('li', '', t('card.levelCap', { a: capNow, b: capNext }), list);

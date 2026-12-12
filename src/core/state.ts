@@ -1,12 +1,15 @@
 import type { BuildingId } from '../data/buildings';
+import { getLayout } from './layout';
 
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
+/** x/z/rot копируются с участка при постройке: рендер не зависит от раскладки. */
 export interface Building {
   id: number;
   type: BuildingId;
   x: number;
   z: number;
+  rot: number;
   level: number;
 }
 
@@ -79,7 +82,27 @@ export function serialize(s: GameState): string {
 type Raw = Record<string, unknown> & { version?: number };
 
 /** Миграции: ключ — версия, ИЗ которой мигрируем. */
-const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {};
+const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
+  // v1: здания на клетках сетки → v2: участки вдоль дорог (ближние к центру — ближним).
+  1(raw) {
+    const kingdoms = (raw.kingdoms ?? []) as {
+      location: number;
+      buildings: { x: number; z: number; rot?: number }[];
+    }[];
+    for (const k of kingdoms) {
+      const plots = getLayout(k.location ?? 0).plots;
+      const cellD = (b: { x: number; z: number }) => Math.hypot(b.x + 0.5, b.z + 0.5);
+      const order = [...(k.buildings ?? [])].sort((a, b) => cellD(a) - cellD(b));
+      order.forEach((b, i) => {
+        const p = plots[Math.min(i, plots.length - 1)];
+        b.x = p.x;
+        b.z = p.z;
+        b.rot = p.rot;
+      });
+    }
+    return { ...raw, version: 2 };
+  },
+};
 
 export function migrate(raw: Raw): Raw {
   let v = typeof raw.version === 'number' ? raw.version : 0;
