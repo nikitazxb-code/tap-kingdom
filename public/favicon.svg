@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Иконка «Королевство в тапах»: low-poly ратуша-замок в стиле игры, корона и монеты. -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7cc4ef"/>
+      <stop offset="1" stop-color="#bfe6f7"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffe27a"/>
+      <stop offset="1" stop-color="#f2a91c"/>
+    </linearGradient>
+    <clipPath id="r"><rect width="512" height="512" rx="96"/></clipPath>
+  </defs>
+  <g clip-path="url(#r)">
+    <rect width="512" height="512" fill="url(#sky)"/>
+    <!-- холм -->
+    <path d="M-20 400 L256 300 L532 400 L532 532 L-20 532 Z" fill="#7fbf5a"/>
+    <path d="M256 300 L532 400 L532 532 L256 532 Z" fill="#6aa94a"/>
+    <path d="M-20 455 L256 370 L532 455 L532 532 L-20 532 Z" fill="#8fcc66"/>
+    <!-- стена -->
+    <path d="M118 372 L256 322 L394 372 L394 412 L256 362 L118 412 Z" fill="#b9b2a6"/>
+    <path d="M256 322 L394 372 L394 412 L256 362 Z" fill="#9e978b"/>
+    <!-- донжон -->
+    <path d="M186 238 L256 212 L326 238 L326 352 L256 378 L186 352 Z" fill="#c9c2b6"/>
+    <path d="M256 212 L326 238 L326 352 L256 378 Z" fill="#a9a296"/>
+    <path d="M256 378 L256 212" stroke="#8d8679" stroke-width="2"/>
+    <!-- ворота -->
+    <path d="M232 330 Q244 306 256 312 L256 372 L232 362 Z" fill="#6b4a2e"/>
+    <!-- окна -->
+    <path d="M206 262 L220 257 L220 279 L206 284 Z" fill="#ffd56b"/>
+    <path d="M284 262 L298 267 L298 289 L284 284 Z" fill="#e8b84c"/>
+    <!-- крыша донжона -->
+    <path d="M176 240 L256 120 L256 212 Z" fill="#3f63b5"/>
+    <path d="M256 120 L336 240 L256 212 Z" fill="#2f4c94"/>
+    <!-- левая башня -->
+    <path d="M128 250 L160 238 L192 250 L192 372 L160 384 L128 372 Z" fill="#cfc8bc"/>
+    <path d="M160 238 L192 250 L192 372 L160 384 Z" fill="#aea79b"/>
+    <path d="M120 252 L160 168 L160 238 Z" fill="#4a6fc2"/>
+    <path d="M160 168 L200 252 L160 238 Z" fill="#33519b"/>
+    <!-- правая башня -->
+    <path d="M320 250 L352 238 L384 250 L384 372 L352 384 L320 372 Z" fill="#cfc8bc"/>
+    <path d="M352 238 L384 250 L384 372 L352 384 Z" fill="#aea79b"/>
+    <path d="M312 252 L352 168 L352 238 Z" fill="#4a6fc2"/>
+    <path d="M352 168 L392 252 L352 238 Z" fill="#33519b"/>
+    <!-- флажки -->
+    <path d="M256 120 L256 92" stroke="#5a4632" stroke-width="5"/>
+    <path d="M256 92 L292 101 L256 110 Z" fill="#e24a3b"/>
+    <path d="M160 168 L160 146" stroke="#5a4632" stroke-width="4"/>
+    <path d="M160 146 L186 153 L160 160 Z" fill="#e24a3b"/>
+    <path d="M352 168 L352 146" stroke="#5a4632" stroke-width="4"/>
+    <path d="M352 146 L378 153 L352 160 Z" fill="#e24a3b"/>
+    <!-- корона -->
+    <g transform="translate(256 62)">
+      <path d="M-74 18 L-84 -40 L-40 -6 L0 -52 L40 -6 L84 -40 L74 18 Z" fill="url(#gold)" stroke="#b9770f" stroke-width="6" stroke-linejoin="round"/>
+      <rect x="-76" y="14" width="152" height="22" rx="6" fill="url(#gold)" stroke="#b9770f" stroke-width="6"/>
+      <circle cx="0" cy="-8" r="9" fill="#e24a3b"/>
+      <circle cx="-44" cy="4" r="6" fill="#3f8fe0"/>
+      <circle cx="44" cy="4" r="6" fill="#3f8fe0"/>
+    </g>
+    <!-- монеты -->
+    <g stroke="#b9770f" stroke-width="5">
+      <ellipse cx="98" cy="446" rx="40" ry="20" fill="#f2a91c"/>
+      <ellipse cx="98" cy="432" rx="40" ry="20" fill="url(#gold)"/>
+      <ellipse cx="414" cy="452" rx="40" ry="20" fill="#f2a91c"/>
+      <ellipse cx="414" cy="436" rx="40" ry="20" fill="url(#gold)"/>
+      <ellipse cx="420" cy="414" rx="40" ry="20" fill="url(#gold)"/>
+    </g>
+  </g>
+</svg>
