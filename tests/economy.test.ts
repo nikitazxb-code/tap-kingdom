@@ -6,6 +6,7 @@ import { computeRates, doTap, getModifiers, levelFactor, tapValue, tick } from '
 import { activeKingdom, createState } from '../src/core/state';
 import { build, upgrade } from '../src/core/buildings';
 import { nextRandom } from '../src/core/rng';
+import { BALANCE } from '../src/data/balance';
 
 const fresh = () => createState(42, 0);
 
@@ -50,9 +51,9 @@ describe('economy', () => {
     expect(crits / 20000).toBeLessThan(0.06);
   });
 
-  it('production follows baseProd·L·1.08^(L−1)', () => {
+  it('production follows baseProd·L·g^(L−1)', () => {
     expect(levelFactor(1)).toBe(1);
-    expect(levelFactor(3)).toBeCloseTo(3 * 1.08 ** 2);
+    expect(levelFactor(3)).toBeCloseTo(3 * BALANCE.prodLevelGrowth ** 2);
   });
 
   it('houses pay taxes, farms make resources, tick accumulates', () => {

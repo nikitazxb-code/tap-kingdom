@@ -13,7 +13,7 @@ export const BALANCE = {
   upgradeGoldGrowth: 1.55,
   upgradeResMult: 0.1,
   upgradeResGrowth: 1.5,
-  prodLevelGrowth: 1.08,
+  prodLevelGrowth: 1.13,
   maxBuildingLevelBase: 5,
   maxBuildingLevelPerHall: 2,
   maxBuildingLevelCap: 20,

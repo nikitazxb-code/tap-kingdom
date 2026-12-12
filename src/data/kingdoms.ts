@@ -31,7 +31,7 @@ export const SETTLE = {
   pop: 100,
   /** Пакет поселенцев в R: base · growth^(основано − 1). */
   resBase: 2e6,
-  resGrowth: 2.5,
+  resGrowth: 6,
   /** Слава = floor(sqrt(всего золота королевства / divisor)). */
   renownDivisor: 1e6,
   /** Доля дохода, которую покинутое королевство платит в казну активного. */
