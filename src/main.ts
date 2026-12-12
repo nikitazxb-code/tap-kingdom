@@ -15,6 +15,8 @@ import { getLayout, wallKind } from './core/layout';
 import { WALL_STAGES } from './data/balance';
 import { addGold, doTap, getModifiers, tick } from './core/economy';
 import { claimEncounter, stepEncounters, tapResident } from './core/encounters';
+import { foundKingdom, switchKingdom } from './core/kingdoms';
+import { LOCATIONS } from './data/kingdoms';
 import { skipTime } from './core/daynight';
 import { FixedStep } from './core/loop';
 import { SEASON_SEC, seasonIndex } from './core/seasons';
@@ -142,12 +144,27 @@ async function boot(): Promise<void> {
       setLang(l);
       save();
     },
-    play() {
-      ui.hideOverlay();
-      input.setEnabled(true);
-      platform.gameplayStart();
-      offerOffline(pendingOffline);
-      pendingOffline = null;
+    play: () => resumeGame(),
+    openKingdoms() {
+      setPlacing(null);
+      input.setEnabled(false);
+      platform.gameplayStop();
+      ui.showKingdoms(() => resumeGame());
+    },
+    foundKingdom() {
+      const r = foundKingdom(state);
+      if (!r.ok) return;
+      const k = activeKingdom(state);
+      enterKingdom();
+      const name = t(`loc.${LOCATIONS[k.location].id}.name`);
+      ui.toast(t('toast.founded', { name }), 'epoch');
+      if (r.renown > 0)
+        ui.toast(t('toast.renown', { n: r.renown, p: Math.round(state.renown * BALANCE.renownBonus * 100) }));
+    },
+    switchKingdom(i) {
+      if (!switchKingdom(state, i)) return;
+      enterKingdom();
+      ui.toast(t('toast.switched', { name: t(`loc.${LOCATIONS[activeKingdom(state).location].id}.name`) }));
     },
     openMenu() {
       setPlacing(null);
@@ -157,6 +174,23 @@ async function boot(): Promise<void> {
       save();
     },
   });
+
+  function resumeGame(): void {
+    ui.hideOverlay();
+    input.setEnabled(true);
+    platform.gameplayStart();
+    offerOffline(pendingOffline);
+    pendingOffline = null;
+  }
+
+  /** После основания/перехода: новый город на сцене, сразу в игру. */
+  function enterKingdom(): void {
+    const k = activeKingdom(state);
+    scene.sync(k);
+    scene.puff('hall', 16, 1.2);
+    resumeGame();
+    save();
+  }
 
   const floatAt = { x: 0, y: 0 };
   const input = attachInput(canvas, {

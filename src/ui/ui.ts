@@ -14,7 +14,16 @@ import {
   tierOf,
   unlocksAt,
 } from '../core/buildings';
-import { computeRates, getModifiers, levelFactor, population } from '../core/economy';
+import {
+  computeRates,
+  getModifiers,
+  levelFactor,
+  population,
+  totalRates,
+  tributeRate,
+} from '../core/economy';
+import { kingdomAt, nextLocation, renownGain, settleBlock, settleCost } from '../core/kingdoms';
+import { LOCATIONS, SETTLE, type LocationDef } from '../data/kingdoms';
 import { skyAt } from '../core/daynight';
 import { tapBuffLeft } from '../core/encounters';
 import { nextSeason, seasonAt, seasonLeft } from '../core/seasons';
@@ -39,6 +48,9 @@ export interface GameApi {
   setLang(l: Lang): void;
   play(): void;
   openMenu(): void;
+  openKingdoms(): void;
+  foundKingdom(): void;
+  switchKingdom(index: number): void;
 }
 
 type CardTarget = 'hall' | number;
@@ -63,8 +75,10 @@ function effects(type: BuildingId, level: number): string[] {
 
 const pct = (v: number) => `${v > 1 ? '+' : '−'}${Math.round(Math.abs(v - 1) * 100)} %`;
 
-/** Строки эффектов сезона; good — выгодно игроку (скидка на цену тоже выгодна). */
-function seasonEffects(d: SeasonDef): { text: string; good: boolean }[] {
+type ModDef = Pick<SeasonDef, 'tap' | 'gold' | 'res' | 'market' | 'buildCost' | 'upgradeCost' | 'prod'>;
+
+/** Строки эффектов сезона/локации; good — выгодно игроку (скидка на цену тоже выгодна). */
+function seasonEffects(d: ModDef): { text: string; good: boolean }[] {
   const out: { text: string; good: boolean }[] = [];
   const add = (key: string, v: number | undefined, costLike = false, name?: string) => {
     if (v === undefined || v === 1) return;
@@ -79,6 +93,15 @@ function seasonEffects(d: SeasonDef): { text: string; good: boolean }[] {
   for (const [b, v] of Object.entries(d.prod ?? {})) add('mod.prod', v, false, t(`b.${b}.name`));
   return out.sort((a, b) => Number(b.good) - Number(a.good));
 }
+
+function locationEffects(d: LocationDef): { text: string; good: boolean }[] {
+  const out = seasonEffects(d);
+  if (d.eventRate) out.push({ text: t('mod.events', { v: pct(d.eventRate) }), good: true });
+  if (d.winterSoft) out.push({ text: t('mod.winterSoft'), good: true });
+  return out.sort((a, b) => Number(b.good) - Number(a.good));
+}
+
+const locName = (loc: number) => t(`loc.${LOCATIONS[loc].id}.name`);
 
 const fmtTime = (sec: number) => {
   const s = Math.max(0, Math.ceil(sec));
@@ -114,6 +137,7 @@ export class UI {
   private readonly floaters: HTMLElement[] = [];
   private floaterIdx = 0;
   private readonly overlay: HTMLElement;
+  private refreshOverlay: () => void = () => {};
   private readonly labels: [HTMLElement, string][] = [];
   private readonly seasonIco: HTMLElement;
   private readonly seasonName: HTMLElement;
@@ -166,6 +190,7 @@ export class UI {
     bigBtn(buildingIcon('hall'), 'b.hall.name', () =>
       this.sheetKind === 'card' && this.card === 'hall' ? this.closeSheet() : this.openCard('hall'),
     );
+    bigBtn(ICONS.crown, 'hud.kingdoms', () => api.openKingdoms());
     bigBtn(ICONS.menu, 'hud.menu', () => api.openMenu());
 
     this.placeBar = h('div', 'place-bar hidden', '', root);
@@ -207,7 +232,7 @@ export class UI {
   update(): void {
     const s = this.api.state();
     const k = activeKingdom(s);
-    const r = computeRates(k, getModifiers(s));
+    const r = totalRates(s);
     setText(this.goldEl, fmt(Math.floor(k.gold)));
     setText(this.goldRate, t('hud.perSec', { v: fmt(r.gold) }));
     setText(this.resEl, fmt(Math.floor(k.res)));
@@ -235,6 +260,7 @@ export class UI {
       s.stats.taps >= 8 || this.sheetKind !== 'none' || this.placing !== null,
     );
     this.refreshSheet();
+    this.refreshOverlay();
   }
 
   // ---------- стройка ----------
@@ -498,6 +524,7 @@ export class UI {
 
   private showOverlay(build: (box: HTMLElement) => void): void {
     const o = this.overlay;
+    this.refreshOverlay = () => {};
     o.innerHTML = '';
     o.classList.remove('hidden');
     build(h('div', 'panel', '', o));
@@ -505,6 +532,7 @@ export class UI {
 
   hideOverlay(): void {
     this.overlay.classList.add('hidden');
+    this.refreshOverlay = () => {};
   }
 
   showMenu(hasProgress: boolean): void {
@@ -514,6 +542,10 @@ export class UI {
       h('div', 'logo', '👑', box);
       h('h1', '', t('menu.title'), box);
       button('btn primary wide', t(hasProgress ? 'menu.continue' : 'menu.play'), box, () => this.api.play());
+      if (this.api.state().kingdoms.length > 1 || hasProgress)
+        button('btn wide', t('menu.kingdoms'), box, () =>
+          this.showKingdoms(() => this.showMenu(hasProgress)),
+        );
       h('h3', '', t('menu.language'), box);
       const row = h('div', 'row', '', box);
       for (const l of ['ru', 'en'] as Lang[]) {
@@ -523,6 +555,115 @@ export class UI {
         });
         b.setAttribute('aria-pressed', String(getLang() === l));
       }
+    });
+  }
+
+  // ---------- карта королевств (TZ §4.5) ----------
+
+  /** `back` — куда вернуться по кнопке «Назад» (в игру или в главное меню). */
+  showKingdoms(back: () => void): void {
+    this.closeSheet();
+    let armed = false;
+    this.showOverlay((box) => {
+      box.classList.add('kingdoms');
+      const head = h('div', 'sheet-head', '', box);
+      h('i', 'bico', '', head).innerHTML = ICONS.crown;
+      h('h2', '', t('kingdoms.title'), head);
+      button('x', '✕', head, back);
+      const renown = h('p', 'renown', '', box);
+      const tribute = h('p', 'tribute', '', box);
+      const map = h('div', 'kmap', '', box);
+      const refreshers: (() => void)[] = [];
+
+      LOCATIONS.forEach((loc, i) => {
+        const s = this.api.state();
+        const idx = kingdomAt(s, i);
+        const next = nextLocation(s) === i;
+        const node = h('div', 'knode ' + (idx >= 0 ? 'founded' : next ? 'next' : 'locked'), '', map);
+        node.classList.toggle('here', idx === s.active);
+        const title = h('div', 'ktitle', '', node);
+        h('span', 'knum', String(i + 1), title);
+        h('b', '', locName(i), title);
+        h('small', 'kdesc', t(`loc.${loc.id}.desc`), node);
+        const mods = h('div', 'effs', '', node);
+        const list = locationEffects(loc);
+        if (!list.length) h('div', 'eff', t('kingdoms.noMods'), mods);
+        for (const e of list) h('div', e.good ? 'eff' : 'eff bad', e.text, mods);
+
+        if (idx >= 0) {
+          const stats = h('div', 'kstats', '', node);
+          if (idx === s.active) h('span', 'badge', t('kingdoms.here'), node);
+          else button('btn primary', t('kingdoms.go'), node, () => this.api.switchKingdom(idx));
+          refreshers.push(() => {
+            const st = this.api.state();
+            const k = st.kingdoms[idx];
+            const rate = computeRates(k, getModifiers(st, st.clock, k)).gold;
+            setText(stats, t('kingdoms.stats', { lv: k.hallLevel, v: fmt(rate) }));
+          });
+        } else if (next) {
+          const req = h('ul', 'kreq', '', node);
+          const hall = h('li', '', '', req);
+          const pop = h('li', '', '', req);
+          const resLi = h('li', '', '', req);
+          h('span', '', t('kingdoms.needRes') + ' ', resLi);
+          const cost = h('span', 'costs', '', resLi);
+          const gain = h('p', 'kgain', '', node);
+          const start = h('small', 'kdesc', '', node);
+          h('small', 'kdesc', t('kingdoms.hint'), node);
+          const go = button('btn primary wide', t('kingdoms.found'), node, () => {
+            if (!armed) {
+              armed = true;
+              setText(go, t('kingdoms.foundConfirm'));
+              return;
+            }
+            this.api.foundKingdom();
+          });
+          refreshers.push(() => {
+            const st = this.api.state();
+            const k = activeKingdom(st);
+            const why = settleBlock(st);
+            const p = population(k);
+            setText(hall, t('kingdoms.needHall', { have: k.hallLevel, need: SETTLE.hall }));
+            hall.classList.toggle('ok', k.hallLevel >= SETTLE.hall);
+            setText(pop, t('kingdoms.needPop', { have: fmt(p), need: SETTLE.pop }));
+            pop.classList.toggle('ok', p >= SETTLE.pop);
+            const c = settleCost(st);
+            resLi.classList.toggle('ok', k.res >= c);
+            const key = `${c}|${k.res >= c}`;
+            if (cost.dataset.key !== key) {
+              cost.dataset.key = key;
+              costHtml(cost, { gold: 0, res: c }, k.gold, k.res);
+              // Цена в R без золота: прячем пустую «0 G».
+              cost.firstElementChild?.remove();
+            }
+            const n = renownGain(k);
+            setText(gain, t('kingdoms.gain', { n }));
+            setText(start, t('kingdoms.start', { v: fmt((st.renown + n) * SETTLE.startGoldPerRenown) }));
+            go.disabled = why !== null;
+            if (why !== null && armed) {
+              armed = false;
+              setText(go, t('kingdoms.found'));
+            }
+          });
+        } else {
+          h('small', 'klock', '🔒 ' + t('kingdoms.locked', { name: locName(i - 1) }), node);
+        }
+      });
+      if (nextLocation(this.api.state()) === null) h('p', 'kdone', t('kingdoms.done'), box);
+      button('btn wide', t('kingdoms.back'), box, back);
+
+      this.refreshOverlay = () => {
+        const st = this.api.state();
+        setText(
+          renown,
+          t('kingdoms.renown', { n: st.renown, p: Math.round(st.renown * BALANCE.renownBonus * 100) }),
+        );
+        const tr = tributeRate(st);
+        tribute.classList.toggle('hidden', tr <= 0);
+        setText(tribute, t('kingdoms.tribute', { v: fmt(tr) }));
+        for (const f of refreshers) f();
+      };
+      this.refreshOverlay();
     });
   }
 

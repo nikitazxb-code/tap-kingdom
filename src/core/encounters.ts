@@ -1,4 +1,5 @@
 import { ENCOUNTER as E, ENCOUNTER_ORDER, type EncounterType } from '../data/encounters';
+import { LOCATIONS } from '../data/kingdoms';
 import { addGold, computeRates, getModifiers, tapValue } from './economy';
 import { getLayout, PLAZA_R, townRadius, wallRadius } from './layout';
 import { nextRandom } from './rng';
@@ -49,7 +50,9 @@ export interface EncounterChange {
 /** Вызывается после `tick`: спавн по расписанию и исчезновение по таймеру. */
 export function stepEncounters(s: GameState): EncounterChange {
   const now = s.stats.playTime;
-  if (s.nextEncounter <= 0) s.nextEncounter = now + between(s, E.firstMin, E.firstMax);
+  // Болота: события чаще.
+  const rate = LOCATIONS[activeKingdom(s).location]?.eventRate ?? 1;
+  if (s.nextEncounter <= 0) s.nextEncounter = now + between(s, E.firstMin, E.firstMax) / rate;
   const cur = s.encounter;
   if (cur && now >= cur.until) {
     s.encounter = null;
@@ -59,7 +62,7 @@ export function stepEncounters(s: GameState): EncounterChange {
     const e: Encounter = { type: rollType(s), ...spot(s), until: now + between(s, E.lifeMin, E.lifeMax) };
     s.encounter = e;
     // Интервал считается от появления, поэтому события не идут подряд.
-    s.nextEncounter = now + between(s, E.intervalMin, E.intervalMax);
+    s.nextEncounter = now + between(s, E.intervalMin, E.intervalMax) / rate;
     return { spawned: e };
   }
   return {};

@@ -1,7 +1,8 @@
 import { BALANCE as B } from '../data/balance';
 import { BUILDINGS, type BuildingId } from '../data/buildings';
 import { ENCOUNTER } from '../data/encounters';
-import { TIME } from '../data/time';
+import { LOCATIONS, SETTLE } from '../data/kingdoms';
+import { TIME, type SeasonDef } from '../data/time';
 import { isNight } from './daynight';
 import { nextRandom } from './rng';
 import { seasonAt } from './seasons';
@@ -20,19 +21,36 @@ export interface Modifiers {
   prod: Partial<Record<BuildingId, number>>;
 }
 
-/** `clock` — для офлайна, где модификаторы усредняются по прошедшему времени. */
-export function getModifiers(s: GameState, clock = s.clock): Modifiers {
+/** Смягчение зимних дебаффов (Северные земли): только множители < 1 тянутся к 1. */
+function soften(se: SeasonDef, f: number): SeasonDef {
+  const k = (v: number | undefined) => (v !== undefined && v < 1 ? 1 - (1 - v) * f : v);
+  const prod: SeasonDef['prod'] = {};
+  for (const [b, v] of Object.entries(se.prod ?? {})) prod[b as BuildingId] = k(v);
+  return { ...se, gold: k(se.gold), res: k(se.res), market: k(se.market), tap: k(se.tap), prod };
+}
+
+/**
+ * `clock` — для офлайна, где модификаторы усредняются по прошедшему времени;
+ * `k` — для дани покинутых королевств: у каждого своя локация.
+ */
+export function getModifiers(s: GameState, clock = s.clock, k: Kingdom = activeKingdom(s)): Modifiers {
+  const loc = LOCATIONS[k.location] ?? LOCATIONS[0];
   const renown = 1 + B.renownBonus * s.renown;
   const minstrel = s.stats.playTime < s.buffs.tapUntil ? ENCOUNTER.minstrelTapMult : 1;
-  const se = seasonAt(clock);
+  let se = seasonAt(clock);
+  if (se.id === 'winter' && loc.winterSoft) se = soften(se, loc.winterSoft);
   const night = isNight(clock);
   const prod: Partial<Record<BuildingId, number>> = { ...se.prod };
+  for (const [b, v] of Object.entries(loc.prod ?? {})) {
+    const id = b as BuildingId;
+    prod[id] = (prod[id] ?? 1) * v;
+  }
   if (night) prod.tavern = (prod.tavern ?? 1) * TIME.nightTavern;
   return {
     tap: renown * minstrel * (se.tap ?? 1),
-    gold: se.gold ?? 1,
-    res: se.res ?? 1,
-    market: (se.market ?? 1) * (night ? 1 : TIME.dayMarket),
+    gold: (se.gold ?? 1) * (loc.gold ?? 1),
+    res: (se.res ?? 1) * (loc.res ?? 1),
+    market: (se.market ?? 1) * (loc.market ?? 1) * (night ? 1 : TIME.dayMarket),
     income: renown,
     buildCost: se.buildCost ?? 1,
     upgradeCost: se.upgradeCost ?? 1,
@@ -124,10 +142,28 @@ export function computeRates(k: Kingdom, m: Modifiers): Rates {
   };
 }
 
-/** Один шаг логики. Темп тот же, что в computeRates, — UI и офлайн не расходятся. */
+/** Дань покинутых королевств в казну активного, G/с (TZ §4.4). */
+export function tributeRate(s: GameState, clock = s.clock): number {
+  let gold = 0;
+  for (let i = 0; i < s.kingdoms.length; i++) {
+    if (i === s.active) continue;
+    const k = s.kingdoms[i];
+    gold += Math.max(0, computeRates(k, getModifiers(s, clock, k)).gold);
+  }
+  return gold * SETTLE.tributeShare;
+}
+
+/** Полный темп активного королевства с данью — его видят HUD, тик и офлайн. */
+export function totalRates(s: GameState, clock = s.clock): Rates {
+  const r = computeRates(activeKingdom(s), getModifiers(s, clock));
+  const tribute = tributeRate(s, clock);
+  return tribute > 0 ? { ...r, gold: r.gold + tribute } : r;
+}
+
+/** Один шаг логики. Темп тот же, что в totalRates, — UI и офлайн не расходятся. */
 export function tick(s: GameState, dt: number): void {
   const k = activeKingdom(s);
-  const r = computeRates(k, getModifiers(s));
+  const r = totalRates(s);
   k.res += r.res * dt;
   addGold(k, r.gold * dt);
   s.stats.playTime += dt;

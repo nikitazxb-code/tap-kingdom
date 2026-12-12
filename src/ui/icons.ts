@@ -20,6 +20,9 @@ export const ICONS = {
   moon: svg(
     '<path d="M15 3a9 9 0 1 0 6 13A7 7 0 0 1 15 3z" fill="#e8ecff" stroke="#5a66a8" stroke-width="1.6"/>',
   ),
+  crown: svg(
+    '<path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z" fill="#f2c94c" stroke="#8a5a12" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="15" r="1.6" fill="#c23b3b"/>',
+  ),
   menu: svg('<path d="M4 6h16M4 12h16M4 18h16" stroke="#4a2f17" stroke-width="2.5" stroke-linecap="round"/>'),
 };
 

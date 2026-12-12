@@ -3,7 +3,7 @@ import { isNight, skipTime, skyAt } from '../src/core/daynight';
 import { computeRates, getModifiers, tapValue } from '../src/core/economy';
 import { computeOffline } from '../src/core/offline';
 import { nextSeason, SEASON_SEC, seasonAt, seasonLeft, YEAR_SEC } from '../src/core/seasons';
-import { activeKingdom, createState, deserialize, migrate } from '../src/core/state';
+import { activeKingdom, createState, deserialize, migrate, SAVE_VERSION } from '../src/core/state';
 import { TIME } from '../src/data/time';
 
 const D = TIME.daySec;
@@ -101,10 +101,24 @@ describe('offline across seasons', () => {
 describe('save v3 → v4', () => {
   it('adds the world clock', () => {
     const raw = migrate({ version: 3, kingdoms: [] });
-    expect(raw.version).toBe(4);
+    expect(raw.version).toBe(SAVE_VERSION);
     expect(raw.clock).toBeCloseTo(TIME.startDayFrac * TIME.daySec);
     const s = createState(1, 0);
     const text = JSON.stringify({ ...s, version: 3, clock: undefined });
     expect(deserialize(text, 0).clock).toBeCloseTo(TIME.startDayFrac * TIME.daySec);
+  });
+});
+
+describe('northern lands', () => {
+  it('soften winter debuffs by half, buffs stay', () => {
+    const s = createState(1, 0);
+    const winter = SEASON_SEC * 3 + 1;
+    const vale = getModifiers(s, winter);
+    activeKingdom(s).location = 5;
+    const north = getModifiers(s, winter);
+    expect(north.res).toBeCloseTo(1 - (1 - vale.res) / 2);
+    expect(north.prod.farm).toBeCloseTo(1 - (1 - vale.prod.farm!) / 2);
+    expect(north.upgradeCost).toBe(vale.upgradeCost);
+    expect(north.prod.tavern).toBe(vale.prod.tavern);
   });
 });

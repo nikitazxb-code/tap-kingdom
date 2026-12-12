@@ -30,6 +30,7 @@ import {
   type WallSeg,
 } from '../core/layout';
 import { box, cone, cyl, finish, place, roof, xform, type Part } from './kit';
+import { lookOf, type Look } from './looks';
 
 /** Декор вокруг города; только косметика, на сохранение не влияет. */
 export function decorRand(seed: number): () => number {
@@ -245,7 +246,7 @@ function wallGeometry(l: Layout, level: number): BufferGeometry {
 // --- Окружение ---
 
 type DecorKind =
-  'pine' | 'oak' | 'rock' | 'bush' | 'flower' | 'tuft' | 'pebble' | 'mushroom' | 'stump' | 'reeds';
+  'pine' | 'oak' | 'rock' | 'bush' | 'flower' | 'tuft' | 'pebble' | 'mushroom' | 'stump' | 'reeds' | 'peak';
 
 interface Decor {
   kind: DecorKind;
@@ -332,6 +333,16 @@ function decorGeometries(): Record<DecorKind, BufferGeometry> {
       true,
       0.15,
     ),
+    // Гора на горизонте со снежной шапкой (горы, север).
+    peak: finish(
+      [
+        cone(2.4, 3.4, 0x7f7b74, 0, 0, 0, 6),
+        cone(1.6, 2.2, 0x8f8a82, 1.5, 0, 0.6, 5),
+        cone(1.0, 1.45, 0xf2f5f8, 0, 2.0, 0, 6),
+      ],
+      true,
+      0.6,
+    ),
     // Камыш: стебли с коричневыми «початками».
     reeds: finish(
       [
@@ -357,16 +368,32 @@ const DECOR_COUNTS: Record<DecorKind, number> = {
   mushroom: 60,
   stump: 25,
   reeds: 80,
+  peak: 16,
 };
+
+/** Запас инстансов: локация может умножить декор вида до этого множителя. */
+const DECOR_MAX = 2.5;
+
+const decorWeight = (look: Look, kind: DecorKind) => look.decor[kind] ?? (kind === 'peak' ? 0 : 1);
 
 /** Мелочь, которую можно класть и внутри города — между участками. */
 const SMALL = new Set<DecorKind>(['flower', 'tuft', 'pebble', 'mushroom']);
 
-function scatterDecor(l: Layout, seed: number): Decor[] {
+function scatterDecor(l: Layout, seed: number, look: Look): Decor[] {
   const rand = decorRand(seed);
   const out: Decor[] = [];
   for (const kind of Object.keys(DECOR_COUNTS) as DecorKind[]) {
-    for (let n = 0, tries = 0; n < DECOR_COUNTS[kind] && tries < 6000; tries++) {
+    const want = Math.round(DECOR_COUNTS[kind] * Math.min(DECOR_MAX, decorWeight(look, kind)));
+    if (kind === 'peak') {
+      // Горы — далеко за лесом, на краю видимости.
+      for (let n = 0; n < want; n++) {
+        const a = rand() * Math.PI * 2;
+        const r = 21 + rand() * 10;
+        out.push({ kind, x: Math.cos(a) * r, z: Math.sin(a) * r, s: 0.8 + rand() * 0.9, r: rand() * 6 });
+      }
+      continue;
+    }
+    for (let n = 0, tries = 0; n < want && tries < 9000; tries++) {
       const a = rand() * Math.PI * 2;
       // Деревья гуще к краю карты — «лес», мелочь ближе к городу и в нём самом.
       const small = SMALL.has(kind) || kind === 'bush';
@@ -405,6 +432,7 @@ export class World {
   readonly group = new Group();
   readonly waterMat = new MeshLambertMaterial({ vertexColors: true, flatShading: true, emissive: 0x0a2a40 });
   private layout: Layout;
+  private look: Look = lookOf(0);
   private location = -1;
   private level = -1;
   private tier = -1;
@@ -441,7 +469,7 @@ export class World {
     const geos = decorGeometries();
     for (const kind of Object.keys(geos) as DecorKind[])
       for (const far of [false, true]) {
-        const im = new InstancedMesh(geos[kind], mat, DECOR_COUNTS[kind]);
+        const im = new InstancedMesh(geos[kind], mat, Math.ceil(DECOR_COUNTS[kind] * DECOR_MAX));
         im.castShadow = !far && (kind === 'pine' || kind === 'oak' || kind === 'rock');
         im.receiveShadow = !far;
         im.frustumCulled = false;
@@ -453,6 +481,10 @@ export class World {
 
   get current(): Layout {
     return this.layout;
+  }
+
+  get currentLook(): Look {
+    return this.look;
   }
 
   /** Колодец на площади — между первыми двумя лучами (его обходят жители). */
@@ -468,9 +500,7 @@ export class World {
     g.deleteAttribute('uv');
     const p = g.getAttribute('position');
     const col = new Float32Array(p.count * 3);
-    const base = new Color(0x74ad4c);
-    const dark = new Color(0x5f9a3e);
-    const light = new Color(0x8cc05a);
+    const [base, dark, light] = this.look.grass.map((x) => new Color(x));
     const c = new Color();
     const rand = decorRand(4242);
     for (let tri = 0; tri < p.count / 3; tri++) {
@@ -493,7 +523,10 @@ export class World {
     if (locChanged) {
       this.location = location;
       this.layout = getLayout(location);
-      this.decorList = scatterDecor(this.layout, 777 + location * 31);
+      this.look = lookOf(location);
+      this.decorList = scatterDecor(this.layout, 777 + location * 31, this.look);
+      this.ground.geometry.dispose();
+      this.ground.geometry = this.groundGeometry();
       this.water.geometry.dispose();
       this.water.geometry = this.waterGeometry();
     }
@@ -581,8 +614,9 @@ export class World {
   private waterGeometry(): BufferGeometry {
     const pos: number[] = [];
     const col: number[] = [];
-    ribbon(this.layout.river, RIVER_HALF + 0.35, Y_BANK, 0xcdb98a, 0x8fb35a, pos, col);
-    ribbon(this.layout.river, RIVER_HALF, Y_WATER, 0x3f93cf, 0x6cc0e6, pos, col);
+    const lk = this.look;
+    ribbon(this.layout.river, RIVER_HALF + 0.35, Y_BANK, 0xcdb98a, lk.bank, pos, col);
+    ribbon(this.layout.river, RIVER_HALF, Y_WATER, lk.water[0], lk.water[1], pos, col);
     return meshFrom(pos, col);
   }
 

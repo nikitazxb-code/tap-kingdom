@@ -1,5 +1,5 @@
 import { BALANCE as B } from '../data/balance';
-import { computeRates, getModifiers, sumEffect, addGold } from './economy';
+import { addGold, sumEffect, totalRates } from './economy';
 import { activeKingdom, type GameState } from './state';
 
 export function offlineCapHours(s: GameState): number {
@@ -19,16 +19,16 @@ const MAX_SAMPLES = 2200;
 /**
  * Считает доход за отсутствие; ничего не меняет. elapsedSec < порога → null.
  * Сезоны и сутки за это время сменялись — темп усредняем по выборкам часов мира.
+ * Дань покинутых королевств идёт и офлайн.
  */
 export function computeOffline(s: GameState, elapsedSec: number): OfflineGain | null {
   if (!(elapsedSec >= B.offlineMinSeconds)) return null;
   const seconds = Math.min(elapsedSec, offlineCapHours(s) * 3600);
-  const k = activeKingdom(s);
   const n = Math.min(MAX_SAMPLES, Math.max(1, Math.ceil(seconds / SAMPLE_SEC)));
   let gold = 0;
   let res = 0;
   for (let i = 0; i < n; i++) {
-    const r = computeRates(k, getModifiers(s, s.clock + ((i + 0.5) / n) * seconds));
+    const r = totalRates(s, s.clock + ((i + 0.5) / n) * seconds);
     gold += r.gold;
     res += r.res;
   }

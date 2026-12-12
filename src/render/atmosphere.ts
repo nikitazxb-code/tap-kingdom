@@ -17,6 +17,7 @@ import {
 import { skyAt } from '../core/daynight';
 import { SEASON_SEC, seasonIndex, seasonLeft } from '../core/seasons';
 import { decorRand } from './world';
+import { LOOKS, type Look } from './looks';
 
 /** Общие uniform-ы атмосферы для всех пропатченных материалов. */
 export const ATMO = {
@@ -234,6 +235,9 @@ export class Atmosphere {
   private readonly sky: Color;
   private readonly fog: Fog;
   private clock = 0;
+  private look: Look = LOOKS[0];
+  private readonly daySky = new Color();
+  private readonly lookSky = new Color();
   private snow = -1;
   private autumn = 0;
   private rain = 0;
@@ -253,6 +257,15 @@ export class Atmosphere {
     this.clock = clock;
   }
 
+  /** Смена локации: оттенок неба, туман, вечный снег, огоньки. */
+  setLook(look: Look): void {
+    this.look = look;
+    this.lookSky.setHex(look.sky);
+    this.fog.near = look.fogNear;
+    this.fog.far = look.fogFar;
+    this.snow = -1; // без медленного «таяния» при переходе
+  }
+
   /** Ночь ли сейчас (для жителей: спят). */
   get night(): boolean {
     return skyAt(this.clock).night;
@@ -270,7 +283,7 @@ export class Atmosphere {
 
     this.sky
       .copy(NIGHT_SKY)
-      .lerp(DAY_SKY[si], light)
+      .lerp(this.daySky.copy(DAY_SKY[si]).lerp(this.lookSky, this.look.skyMix), light)
       .lerp(DUSK_SKY, warm * 0.55 * Math.max(light, 0.35));
     this.fog.color.copy(this.sky);
 
@@ -290,7 +303,7 @@ export class Atmosphere {
     ATMO.uNight.value = Math.min(1, (1 - light) * 1.4);
 
     // Сезонные эффекты нарастают плавно; при первом кадре — сразу как есть.
-    const snowGoal = seasonBlend(c, 3, 0.15, 0.2);
+    const snowGoal = Math.max(this.look.snow, seasonBlend(c, 3, 0.15, 0.2));
     const autumnGoal = seasonBlend(c, 2, 0.2, 0.25) + (si === 1 ? 0.12 : 0);
     if (this.snow < 0) {
       this.snow = snowGoal;
@@ -315,7 +328,7 @@ export class Atmosphere {
       kind = 1;
       count = WEATHER_CAP * Math.max(0.3, this.snow);
     }
-    const flies = si === 1 ? 1 - light : 0;
+    const flies = si === 1 || this.look.lights ? 1 - light : 0;
     this.weather.update(dt, this.t, kind, count, light, flies, cx, cz);
   }
 }

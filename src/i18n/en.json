@@ -7,7 +7,8 @@
     "play": "Play",
     "continue": "Continue",
     "language": "Language",
-    "resume": "Back to game"
+    "resume": "Back to game",
+    "kingdoms": "Kingdoms"
   },
   "hud": {
     "perSec": "{v}/s",
@@ -17,7 +18,8 @@
     "gold": "Gold",
     "res": "Resources",
     "pop": "Population",
-    "buffTap": "♪ tap ×{m} · {s} s"
+    "buffTap": "♪ tap ×{m} · {s} s",
+    "kingdoms": "Lands"
   },
   "build": {
     "title": "Build",
@@ -108,7 +110,10 @@
     "hallEra": "Town hall: {name}!",
     "landGrew": "The land has grown — the wall moved out!",
     "wallStage": "Construction started: {name}",
-    "wallDone": "The wall is complete!"
+    "wallDone": "The wall is complete!",
+    "founded": "Kingdom \"{name}\" founded!",
+    "renown": "+{n} Renown — all income +{p} %",
+    "switched": "Welcome to \"{name}\""
   },
   "offline": {
     "title": "While you were away…",
@@ -187,6 +192,54 @@
     "market": "Trade {v}",
     "buildCost": "Build cost {v}",
     "upgradeCost": "Upgrade cost {v}",
-    "prod": "{name} {v}"
+    "prod": "{name} {v}",
+    "events": "Events more often {v}",
+    "winterSoft": "Winter woes halved"
+  },
+  "kingdoms": {
+    "title": "Kingdoms",
+    "renown": "Renown: {n} · +{p} % to all income",
+    "tribute": "Tribute from old lands: +{v}/s",
+    "here": "You are here",
+    "go": "Go",
+    "found": "Send settlers",
+    "foundConfirm": "Tap again — off we go!",
+    "stats": "Town hall lv {lv} · {v}/s",
+    "locked": "Found first: {name}",
+    "needHall": "Town hall lv {have}/{need}",
+    "needPop": "Population {have}/{need}",
+    "needRes": "Settler supplies:",
+    "gain": "Renown for this kingdom: +{n}",
+    "start": "Starting gold: {v}",
+    "done": "All lands founded — you rule an Empire!",
+    "noMods": "No quirks — the best place to start",
+    "back": "Back",
+    "hint": "Your old kingdom stays and pays tribute — 10 % of its income."
+  },
+  "loc": {
+    "valley": {
+      "name": "Green Valleys",
+      "desc": "Meadows and a quiet brook."
+    },
+    "forest": {
+      "name": "Dark Forest",
+      "desc": "Spruce, fog and mushrooms."
+    },
+    "mountains": {
+      "name": "Mountain Ridge",
+      "desc": "Cliffs and snowy peaks."
+    },
+    "coast": {
+      "name": "Coast",
+      "desc": "Turquoise water and boulders."
+    },
+    "swamp": {
+      "name": "Marshlands",
+      "desc": "Reeds, hummocks and night lights."
+    },
+    "north": {
+      "name": "Northern Lands",
+      "desc": "Snow all year round."
+    }
   }
 }

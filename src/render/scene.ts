@@ -87,6 +87,7 @@ export class GameScene {
   private t = 0;
   private radius = 0;
   private level = 0;
+  private location = -1;
   private readonly ghost = new Mesh(new BufferGeometry(), this.ghostMat);
   private readonly tileMat = new MeshBasicMaterial({ color: 0x4caf50, transparent: true, opacity: 0.45 });
   private readonly tile = new Mesh(new PlaneGeometry(1, 1).rotateX(-Math.PI / 2), this.tileMat);
@@ -194,7 +195,18 @@ export class GameScene {
   /** Сверяет мир и инстансы со стейтом. Возвращает true, если земли расширились. */
   sync(k: Kingdom): boolean {
     let grew = false;
+    if (k.location !== this.location) {
+      // Другое королевство: id зданий у каждого свои — сбрасываем всё и камеру.
+      this.location = k.location;
+      this.radius = this.level = 0;
+      for (const id of this.tiers.keys()) this.batch.remove(id);
+      this.tiers.clear();
+      this.bounces.length = 0;
+      this.camera.target.set(0, 0, 0);
+      this.setEncounter(null);
+    }
     if (this.world.set(k.location, k.hallLevel, tierOf(k.hallLevel))) {
+      this.atmo.setLook(this.world.currentLook);
       const r = townRadius(k.hallLevel);
       grew = this.radius > 0 && r > this.radius;
       if (grew || (this.level > 0 && k.hallLevel > this.level)) this.wallPuffs(r);

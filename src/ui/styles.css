@@ -299,7 +299,8 @@ button {
 }
 
 .sheet .bico,
-.bcard .bico {
+.bcard .bico,
+.kingdoms .bico {
   width: 40px;
   height: 40px;
   display: block;
@@ -612,10 +613,14 @@ button {
   .hud-bottom {
     gap: 6px;
   }
+  /* Четыре кнопки в ряд на 375 px: иконка над подписью. */
   .big {
-    padding: 6px 10px;
-    font-size: 15px;
-    gap: 5px;
+    flex: 1 1 0;
+    flex-direction: column;
+    justify-content: center;
+    padding: 4px 4px;
+    font-size: 13px;
+    gap: 1px;
     min-width: 0;
   }
   .big .ico {
@@ -731,4 +736,176 @@ button {
 
 .effs.dim {
   opacity: 0.7;
+}
+
+/* ---------- карта королевств ---------- */
+
+.panel.kingdoms {
+  width: min(440px, 100%);
+  max-height: calc(100% - var(--safe-t) - var(--safe-b));
+  overflow-y: auto;
+  text-align: left;
+  -webkit-overflow-scrolling: touch;
+}
+
+.kingdoms .sheet-head h2 {
+  flex: 1;
+}
+
+.kingdoms .renown {
+  margin: 6px 0 2px;
+  font-weight: 800;
+  color: #8a5a12;
+}
+
+.kingdoms .tribute {
+  margin: 0 0 8px;
+  font-size: 14px;
+  color: var(--green);
+  font-weight: 700;
+}
+
+/* Дорожка между узлами — пунктир слева, как тропа на карте. */
+.kmap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 8px 0 12px;
+  padding-left: 16px;
+}
+
+.kmap::before {
+  content: '';
+  position: absolute;
+  left: 5px;
+  top: 14px;
+  bottom: 14px;
+  border-left: 3px dashed var(--parch-dark);
+}
+
+.knode {
+  position: relative;
+  padding: 10px 12px;
+  border: 2px solid var(--parch-dark);
+  border-radius: 14px;
+  background: #fbf1d6;
+}
+
+.knode::before {
+  content: '';
+  position: absolute;
+  left: -17px;
+  top: 14px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid var(--wood);
+  background: var(--parch-dark);
+}
+
+.knode.founded::before {
+  background: var(--gold);
+}
+
+.knode.here {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 2px rgba(242, 201, 76, 0.45);
+}
+
+.knode.next {
+  border-color: var(--wood);
+}
+
+.knode.next::before {
+  background: #fff;
+}
+
+.knode.locked {
+  opacity: 0.6;
+}
+
+.ktitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 17px;
+}
+
+.knum {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  font-size: 13px;
+  font-weight: 800;
+  color: #fff;
+  background: var(--wood);
+}
+
+.kdesc {
+  display: block;
+  margin: 2px 0 4px;
+  opacity: 0.8;
+}
+
+.knode .effs .eff {
+  font-size: 13px;
+}
+
+.kstats {
+  margin: 6px 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.knode .btn {
+  margin-top: 6px;
+}
+
+.knode .badge {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 4px 10px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 800;
+  background: var(--gold);
+}
+
+.kreq {
+  margin: 8px 0 4px;
+  padding-left: 18px;
+  font-size: 14px;
+  color: var(--red);
+}
+
+.kreq li.ok {
+  color: var(--green);
+}
+
+.kreq li.ok::marker {
+  content: '✓ ';
+}
+
+.kreq .costs {
+  display: inline-flex;
+  vertical-align: middle;
+}
+
+.kgain {
+  margin: 6px 0 2px;
+  font-weight: 800;
+  color: #8a5a12;
+}
+
+.klock {
+  display: block;
+  margin-top: 4px;
+}
+
+.kdone {
+  text-align: center;
+  font-weight: 800;
 }

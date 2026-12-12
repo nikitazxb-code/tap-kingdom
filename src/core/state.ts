@@ -3,7 +3,7 @@ import type { Encounter } from './encounters';
 import { TIME } from '../data/time';
 import { getLayout } from './layout';
 
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
 /** x/z/rot копируются с участка при постройке: рендер не зависит от раскладки. */
 export interface Building {
@@ -21,6 +21,7 @@ export interface Kingdom {
   gold: number;
   res: number;
   totalGold: number; // заработано за всё время (для Славы)
+  renownPaid: number; // Слава, уже полученная с этого королевства
   buildings: Building[];
   nextId: number;
 }
@@ -66,8 +67,8 @@ export interface GameState {
   clock: number;
 }
 
-export function createKingdom(location: number): Kingdom {
-  return { location, hallLevel: 1, gold: 0, res: 0, totalGold: 0, buildings: [], nextId: 1 };
+export function createKingdom(location: number, gold = 0): Kingdom {
+  return { location, hallLevel: 1, gold, res: 0, totalGold: 0, renownPaid: 0, buildings: [], nextId: 1 };
 }
 
 export function createState(seed: number, now: number): GameState {
@@ -127,6 +128,14 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
   3(raw) {
     return { ...raw, clock: TIME.startDayFrac * TIME.daySec, version: 4 };
   },
+  // v4 → v5: королевства-поселения — учёт уже выданной Славы.
+  4(raw) {
+    const kingdoms = ((raw.kingdoms ?? []) as Record<string, unknown>[]).map((k) => ({
+      renownPaid: 0,
+      ...k,
+    }));
+    return { ...raw, kingdoms, version: 5 };
+  },
 };
 
 export function migrate(raw: Raw): Raw {
@@ -154,6 +163,7 @@ export function deserialize(text: string, now: number): GameState {
     if (!Number.isFinite(k.gold) || !Number.isFinite(k.res) || !Array.isArray(k.buildings)) {
       throw new Error('bad save: kingdom');
     }
+    if (!Number.isFinite(k.renownPaid)) k.renownPaid = 0;
   }
   if (!Number.isFinite(s.clock)) s.clock = base.clock;
   if (!(s.active >= 0 && s.active < s.kingdoms.length)) s.active = 0;
