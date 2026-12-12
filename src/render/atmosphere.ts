@@ -59,7 +59,7 @@ export function patchAtmosphere(mat: Material): void {
           vec3 c = diffuseColor.rgb;
           float green = clamp((c.g - max(c.r, c.b)) * 8.0, 0.0, 1.0);
           // Хвоя (синеватая зелень) не желтеет; трава на земле — лишь слегка.
-          green *= 1.0 - smoothstep(0.8, 1.2, c.b / max(c.r, 1e-3));
+          green *= 1.0 - smoothstep(0.6, 0.85, c.b / max(c.r, 1e-3));
           green *= 1.0 - 0.55 * smoothstep(0.9, 0.99, upness);
           vec3 fall = vec3(c.g * 1.5, c.g * 0.62, c.b * 0.35);
           diffuseColor.rgb = mix(c, fall, green * uAutumn);
@@ -79,13 +79,13 @@ export function patchAtmosphere(mat: Material): void {
 
 /** Цвета неба днём по сезонам (весна, лето, осень, зима). */
 const DAY_SKY = [0x9fd4f0, 0x8ccff7, 0xa9c9df, 0xc3d3e0].map((c) => new Color(c));
-const NIGHT_SKY = new Color(0x182241);
+const NIGHT_SKY = new Color(0x24305a);
 const DUSK_SKY = new Color(0xf2a774);
 const SUN_DAY = new Color(0xfff1d6);
 const SUN_DUSK = new Color(0xff9b5a);
 const MOON = new Color(0x8fa6ff);
 const HEMI_DAY = new Color(0xe4f3ff);
-const HEMI_NIGHT = new Color(0x3a4a80);
+const HEMI_NIGHT = new Color(0x5868a8);
 /** Сила солнца по сезонам: зимой бледнее, летом ярче. */
 const SUN_POWER = [2.2, 2.5, 2.0, 1.8];
 
@@ -280,12 +280,12 @@ export class Atmosphere {
     if (sk.night) {
       const moon = smooth(0, 0.15, sk.arc) * smooth(0, 0.15, 1 - sk.arc);
       this.sun.color.copy(MOON);
-      this.sun.intensity = 0.55 * moon;
+      this.sun.intensity = 0.85 * moon;
     } else {
       this.sun.color.copy(SUN_DAY).lerp(SUN_DUSK, warm);
       this.sun.intensity = SUN_POWER[si] * (0.15 + 0.85 * light);
     }
-    this.hemi.intensity = 0.55 + 0.8 * light;
+    this.hemi.intensity = 0.85 + 0.5 * light;
     this.hemi.color.copy(HEMI_NIGHT).lerp(HEMI_DAY, light);
     ATMO.uNight.value = Math.min(1, (1 - light) * 1.4);
 
