@@ -28,7 +28,8 @@ import { activeKingdom, createState, type GameState } from './core/state';
 import { BALANCE } from './data/balance';
 import type { BuildingId } from './data/buildings';
 import { detectLang, fmt, setLang, t } from './i18n/i18n';
-import { createPlatform } from './platform';
+import { initPlatform } from './platform';
+import { canInterstitial, createPacing, noteAd, noteTap } from './core/ads';
 import { attachInput } from './render/input';
 import { GameScene } from './render/scene';
 import { SaveManager } from './save/save';
@@ -38,12 +39,7 @@ import { rewardText, UI } from './ui/ui';
 const QUIPS = 12;
 
 async function boot(): Promise<void> {
-  const platform = createPlatform();
-  try {
-    await platform.init();
-  } catch (e) {
-    console.warn('platform init failed', e);
-  }
+  const platform = await initPlatform();
 
   const canvas = document.getElementById('game') as HTMLCanvasElement;
   const scene = new GameScene(canvas);
@@ -67,7 +63,12 @@ async function boot(): Promise<void> {
   applyGraphics();
   scene.sync(activeKingdom(state));
 
-  let paused = false;
+  // Логика стоит, пока идёт реклама или игра свёрнута; свёрнутая — ещё и не рисуется.
+  let adPaused = false;
+  let hidden = false;
+  let playing = false;
+  let adBusy = false;
+  const pacing = createPacing(Date.now());
   let placing: BuildingId | null = null;
   let pending: number | null = null; // индекс участка под призраком
   let hiddenAt = 0;
@@ -121,6 +122,7 @@ async function boot(): Promise<void> {
       }
       ui.cardChanged();
       save();
+      if (r.tierUp) void maybeInterstitial();
     },
     demolish(id) {
       const b = activeKingdom(state).buildings.find((x) => x.id === id);
@@ -141,6 +143,7 @@ async function boot(): Promise<void> {
       if (r.tierUp) ui.toast(t('toast.hallEra', { name: t(`hallTier.${tierOf(k.hallLevel)}`) }), 'epoch');
       else ui.toast(t('toast.hallUp', { lv: k.hallLevel }));
       if (grew) ui.toast(t('toast.landGrew'));
+      if (r.tierUp) void maybeInterstitial();
       const stage = WALL_STAGES.findIndex((w) => w.start === k.hallLevel);
       if (stage > 0) ui.toast(t('toast.wallStage', { name: t(`wall.${WALL_STAGES[stage].id}`) }));
       else if (wallKind(k.hallLevel, 0.99) !== wallKind(k.hallLevel - 1, 0.99)) ui.toast(t('toast.wallDone'));
@@ -165,7 +168,11 @@ async function boot(): Promise<void> {
     },
     async watchAd() {
       // Рекламу показывает платформа; игра в это время стоит (onPause/onResume).
+      if (adBusy) return false;
+      adBusy = true;
       const ok = await platform.showRewarded().catch(() => false);
+      adBusy = false;
+      noteAd(pacing, Date.now());
       return ok === true;
     },
     rewardDouble() {
@@ -220,7 +227,7 @@ async function boot(): Promise<void> {
     openMenu() {
       setPlacing(null);
       input.setEnabled(false);
-      platform.gameplayStop();
+      setPlaying(false);
       ui.showMenu(true);
       save();
     },
@@ -229,16 +236,38 @@ async function boot(): Promise<void> {
   function openScreen(show: (back: () => void) => void): void {
     setPlacing(null);
     input.setEnabled(false);
-    platform.gameplayStop();
+    setPlaying(false);
     show(() => resumeGame());
   }
 
+  function setPlaying(on: boolean): void {
+    if (on === playing) return;
+    playing = on;
+    if (on) platform.gameplayStart();
+    else platform.gameplayStop();
+  }
+
+  /** Закрыли меню/экран — естественная пауза, тут допустим interstitial. */
   function resumeGame(): void {
     ui.hideOverlay();
     input.setEnabled(true);
-    platform.gameplayStart();
+    setPlaying(true);
     offerOffline(pendingOffline);
     pendingOffline = null;
+    void maybeInterstitial();
+  }
+
+  /** Только на естественных паузах и по правилам data/ads.ts; ошибка рекламы игру не держит. */
+  async function maybeInterstitial(): Promise<void> {
+    const now = Date.now();
+    if (!platform.hasAds || adBusy || hidden || !canInterstitial(pacing, now)) return;
+    adBusy = true;
+    noteAd(pacing, now);
+    const was = playing;
+    setPlaying(false);
+    await platform.showInterstitial().catch(() => undefined);
+    adBusy = false;
+    if (was) setPlaying(true);
   }
 
   /** После основания/перехода: новый город на сцене, сразу в игру. */
@@ -254,6 +283,7 @@ async function boot(): Promise<void> {
   const input = attachInput(canvas, {
     isHall: (x, y) => !placing && scene.pick(x, y)?.kind === 'hall',
     hallTap() {
+      noteTap(pacing, Date.now());
       const r = doTap(state);
       if (r.crit && state.settings.vibration) navigator.vibrate?.(25);
       scene.bounce('hall', r.crit ? 0.25 : 0.1);
@@ -263,6 +293,7 @@ async function boot(): Promise<void> {
       ui.floater(floatAt.x + (Math.random() - 0.5) * 80, floatAt.y, '+' + fmt(r.gold), r.crit);
     },
     tap(x, y) {
+      noteTap(pacing, Date.now());
       const p = scene.pick(x, y);
       if (!placing && p?.kind === 'encounter') {
         const at = scene.encounterAt();
@@ -341,30 +372,31 @@ async function boot(): Promise<void> {
   }
 
   platform.onPause(() => {
-    paused = true;
+    adPaused = true;
     input.setEnabled(false);
   });
   platform.onResume(() => {
-    paused = false;
+    adPaused = false;
     // Реклама из окна бонусов/офлайна: окно ещё открыто — карта не должна ловить тапы.
     input.setEnabled(!ui.overlayOpen);
   });
 
-  // Фон: логику не гоним, при возврате начисляем как офлайн.
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) {
-      hiddenAt = Date.now();
-      paused = true;
-      save();
-    } else {
-      paused = false;
-      if (hiddenAt) {
-        const away = (Date.now() - hiddenAt) / 1000;
-        offerOffline(computeOffline(state, away));
-        skipTime(state, away);
-      }
-      hiddenAt = 0;
-    }
+  // Фон: логику не гоним, при возврате начисляем как офлайн. События могут прийти
+  // дважды (SDK + Page Visibility), поэтому обработчики идемпотентны.
+  platform.onHidden(() => {
+    if (hidden) return;
+    hidden = true;
+    hiddenAt = Date.now();
+    save();
+  });
+  platform.onVisible(() => {
+    if (!hidden) return;
+    hidden = false;
+    const away = (Date.now() - hiddenAt) / 1000;
+    hiddenAt = 0;
+    last = performance.now();
+    offerOffline(computeOffline(state, away));
+    skipTime(state, away);
   });
   window.addEventListener('pagehide', () => void save());
 
@@ -399,8 +431,12 @@ async function boot(): Promise<void> {
   let fpsFrames = 0;
   let saveAcc = 0;
   const frame = (now: number) => {
+    requestAnimationFrame(frame);
+    // YouTube требует остановить всё исполнение на паузе платформы.
+    if (hidden) return;
     const dt = Math.min(0.25, (now - last) / 1000);
     last = now;
+    const paused = adPaused;
     if (!paused) {
       for (let n = step.advance(dt); n > 0; n--) {
         tick(state, step.step);
@@ -445,7 +481,6 @@ async function boot(): Promise<void> {
     }
     scene.setClock(state.clock);
     scene.render(dt);
-    requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
 }

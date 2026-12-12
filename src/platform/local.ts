@@ -1,39 +1,36 @@
 import type { IPlatform } from './IPlatform';
+import { lifecycle, localStore } from './common';
 
-const KEY = 'tap-kingdom-save';
-
-/** dev / своя страница: localStorage, реклама эмулируется задержкой. */
-export function createLocalPlatform(): IPlatform {
-  const pause: (() => void)[] = [];
-  const resume: (() => void)[] = [];
+/**
+ * dev / своя страница: localStorage, реклама эмулируется задержкой.
+ * fakeAds=false — запасной режим, когда SDK площадки не загрузился (адблок):
+ * играть можно, но наград за «рекламу» нет.
+ */
+export function createLocalPlatform(fakeAds = true): IPlatform {
+  const lc = lifecycle();
   const fakeAd = () => {
-    pause.forEach((f) => f());
-    return new Promise<void>((r) => setTimeout(r, 800)).then(() => resume.forEach((f) => f()));
+    lc.pause.emit();
+    return new Promise<void>((r) => setTimeout(r, 800)).then(() => lc.resume.emit());
   };
   return {
     name: 'local',
-    hasAds: true,
-    async init() {},
+    hasAds: fakeAds,
+    async init() {
+      lc.watchVisibility();
+    },
     firstFrame() {},
     loadingFinished() {},
     gameplayStart() {},
     gameplayStop() {},
-    showInterstitial: fakeAd,
-    showRewarded: () => fakeAd().then(() => true),
-    storage: {
-      async load() {
-        try {
-          return localStorage.getItem(KEY);
-        } catch {
-          return null;
-        }
-      },
-      async save(data) {
-        localStorage.setItem(KEY, data);
-      },
-    },
+    showInterstitial: () => (fakeAds ? fakeAd() : Promise.resolve()),
+    showRewarded: () => (fakeAds ? fakeAd().then(() => true) : Promise.resolve(false)),
+    storage: localStore(),
     getLanguage: () => null,
-    onPause: (cb) => pause.push(cb),
-    onResume: (cb) => resume.push(cb),
+    onPause: lc.pause.add,
+    onResume: lc.resume.add,
+    onHidden: lc.hidden.add,
+    onVisible: lc.visible.add,
+    audioEnabled: () => lc.audioOn,
+    onAudioChange: lc.audio.add,
   };
 }

@@ -7,6 +7,11 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:youtube": "tsc --noEmit && vite build --mode youtube && node scripts/size.mjs builds/youtube",
+    "build:crazygames": "tsc --noEmit && vite build --mode crazygames && node scripts/size.mjs builds/crazygames",
+    "build:poki": "tsc --noEmit && vite build --mode poki && node scripts/size.mjs builds/poki",
+    "build:playgama": "tsc --noEmit && vite build --mode playgama && node scripts/size.mjs builds/playgama",
+    "build:all": "npm run build:youtube && npm run build:crazygames && npm run build:poki && npm run build:playgama",
     "preview": "vite preview",
     "test": "vitest run",
     "lint": "eslint . && prettier --check .",
@@ -20,6 +25,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@types/node": "^22.20.8",
     "@types/three": "^0.187.0",
     "eslint": "^10.17.0",
     "eslint-config-prettier": "^10.2.0",

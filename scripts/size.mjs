@@ -1,9 +1,10 @@
 // Размер dist/ против бюджетов CLAUDE.md §7. Нарушение — ненулевой код выхода.
 import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const ROOT = fileURLToPath(new URL('../dist/', import.meta.url));
+// Папка сборки: dist/ по умолчанию или builds/<площадка> аргументом.
+const ROOT = process.argv[2] ? resolve(process.argv[2]) : fileURLToPath(new URL('../dist/', import.meta.url));
 const KiB = 1024;
 const MB = 1000 * 1000;
 const LIMITS = {
@@ -27,7 +28,7 @@ let files;
 try {
   files = walk(ROOT);
 } catch {
-  console.error('dist/ не найден — сначала npm run build');
+  console.error(`${ROOT} не найден — сначала соберите проект`);
   process.exit(1);
 }
 
@@ -45,6 +46,9 @@ const errors = [];
 if (initial > LIMITS.initial) errors.push(`начальная загрузка ${fmt(initial)} > ${fmt(LIMITS.initial)}`);
 if (total > LIMITS.total) errors.push(`билд ${fmt(total)} > ${fmt(LIMITS.total)}`);
 if (files.length > LIMITS.files) errors.push(`файлов ${files.length} > ${LIMITS.files}`);
+// YouTube: в именах только латиница, цифры, _ - .
+for (const f of files)
+  if (/[^A-Za-z0-9_.\-/]/.test(f.path)) errors.push(`${f.path}: недопустимые символы в имени`);
 for (const f of files)
   if (f.size > LIMITS.file) errors.push(`${f.path}: ${fmt(f.size)} > ${fmt(LIMITS.file)}`);
 // Абсолютные пути ломают раздачу из подпапок площадок.
