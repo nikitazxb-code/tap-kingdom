@@ -1,7 +1,10 @@
 import { BALANCE as B } from '../data/balance';
 import { BUILDINGS, type BuildingId } from '../data/buildings';
 import { ENCOUNTER } from '../data/encounters';
+import { TIME } from '../data/time';
+import { isNight } from './daynight';
 import { nextRandom } from './rng';
+import { seasonAt } from './seasons';
 import { activeKingdom, type GameState, type Kingdom } from './state';
 
 /** Единый слой множителей: сезоны, локации, Слава, бафы. Читают и UI, и офлайн. */
@@ -13,21 +16,27 @@ export interface Modifiers {
   income: number; // всё золото и ресурсы
   buildCost: number;
   upgradeCost: number;
+  /** Сила здания: множит и производство, и бонусы (таверна, кузница). */
   prod: Partial<Record<BuildingId, number>>;
 }
 
-export function getModifiers(s: GameState): Modifiers {
+/** `clock` — для офлайна, где модификаторы усредняются по прошедшему времени. */
+export function getModifiers(s: GameState, clock = s.clock): Modifiers {
   const renown = 1 + B.renownBonus * s.renown;
   const minstrel = s.stats.playTime < s.buffs.tapUntil ? ENCOUNTER.minstrelTapMult : 1;
+  const se = seasonAt(clock);
+  const night = isNight(clock);
+  const prod: Partial<Record<BuildingId, number>> = { ...se.prod };
+  if (night) prod.tavern = (prod.tavern ?? 1) * TIME.nightTavern;
   return {
-    tap: renown * minstrel,
-    gold: 1,
-    res: 1,
-    market: 1,
+    tap: renown * minstrel * (se.tap ?? 1),
+    gold: se.gold ?? 1,
+    res: se.res ?? 1,
+    market: (se.market ?? 1) * (night ? 1 : TIME.dayMarket),
     income: renown,
-    buildCost: 1,
-    upgradeCost: 1,
-    prod: {},
+    buildCost: se.buildCost ?? 1,
+    upgradeCost: se.upgradeCost ?? 1,
+    prod,
   };
 }
 
@@ -39,9 +48,10 @@ export function levelFactor(level: number): number {
 export function sumEffect(
   k: Kingdom,
   key: 'tapBonus' | 'upgradeDiscount' | 'incomeBonus' | 'offlineHours' | 'autoTap',
+  m?: Modifiers,
 ): number {
   let sum = 0;
-  for (const b of k.buildings) sum += (BUILDINGS[b.type][key] ?? 0) * b.level;
+  for (const b of k.buildings) sum += (BUILDINGS[b.type][key] ?? 0) * b.level * (m?.prod[b.type] ?? 1);
   return sum;
 }
 
@@ -76,7 +86,7 @@ export function crowdMix(k: Kingdom, cap = 60): number[] {
 
 export function tapValue(k: Kingdom, m: Modifiers): number {
   const hall = B.tapBase + B.tapPerHallLevel * (k.hallLevel - 1);
-  return hall * (1 + sumEffect(k, 'tapBonus')) * m.tap;
+  return hall * (1 + sumEffect(k, 'tapBonus', m)) * m.tap;
 }
 
 export interface Rates {
@@ -88,7 +98,7 @@ export interface Rates {
 }
 
 export function computeRates(k: Kingdom, m: Modifiers): Rates {
-  const income = m.income * (1 + sumEffect(k, 'incomeBonus'));
+  const income = m.income * (1 + sumEffect(k, 'incomeBonus', m));
   let gold = 0;
   let res = 0;
   let marketCap = 0;
@@ -121,6 +131,7 @@ export function tick(s: GameState, dt: number): void {
   k.res += r.res * dt;
   addGold(k, r.gold * dt);
   s.stats.playTime += dt;
+  s.clock += dt;
 }
 
 export function addGold(k: Kingdom, amount: number): void {

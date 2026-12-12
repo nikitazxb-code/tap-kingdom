@@ -15,7 +15,10 @@ import { getLayout, wallKind } from './core/layout';
 import { WALL_STAGES } from './data/balance';
 import { addGold, doTap, getModifiers, tick } from './core/economy';
 import { claimEncounter, stepEncounters, tapResident } from './core/encounters';
+import { skipTime } from './core/daynight';
 import { FixedStep } from './core/loop';
+import { SEASON_SEC, seasonIndex } from './core/seasons';
+import { TIME } from './data/time';
 import { applyOffline, computeOffline, type OfflineGain } from './core/offline';
 import { activeKingdom, createState, type GameState } from './core/state';
 import { BALANCE } from './data/balance';
@@ -261,7 +264,11 @@ async function boot(): Promise<void> {
       save();
     } else {
       paused = false;
-      if (hiddenAt) offerOffline(computeOffline(state, (Date.now() - hiddenAt) / 1000));
+      if (hiddenAt) {
+        const away = (Date.now() - hiddenAt) / 1000;
+        offerOffline(computeOffline(state, away));
+        skipTime(state, away);
+      }
       hiddenAt = 0;
     }
   });
@@ -271,6 +278,9 @@ async function boot(): Promise<void> {
     window.addEventListener('keydown', (e) => {
       if (e.key === 'g') addGold(activeKingdom(state), 1e4);
       if (e.key === 'r') activeKingdom(state).res += 1e3;
+      // Перемотка часов мира: n — полсуток, m — сезон.
+      if (e.key === 'n') state.clock += TIME.daySec / 2;
+      if (e.key === 'm') state.clock += SEASON_SEC;
     });
     Object.assign(window, { game: { state, scene } });
   }
@@ -282,7 +292,10 @@ async function boot(): Promise<void> {
 
   ui.showMenu(!!loaded);
   // Окно офлайна — после выхода из меню, чтобы не перекрывать его.
-  pendingOffline = loaded ? computeOffline(state, (Date.now() - loaded.savedAt) / 1000) : null;
+  const away = loaded ? (Date.now() - loaded.savedAt) / 1000 : 0;
+  pendingOffline = loaded ? computeOffline(state, away) : null;
+  skipTime(state, away);
+  let season = seasonIndex(state.clock);
 
   const step = new FixedStep(BALANCE.tickHz);
   let last = performance.now();
@@ -297,6 +310,11 @@ async function boot(): Promise<void> {
         const c = stepEncounters(state);
         if (c.spawned) ui.toast(t(`event.${c.spawned.type}.appear`));
       }
+      const si = seasonIndex(state.clock);
+      if (si !== season) {
+        season = si;
+        ui.seasonChanged();
+      }
       scene.setEncounter(state.encounter);
       saveAcc += dt;
       if (saveAcc >= BALANCE.autosaveSec) {
@@ -309,6 +327,7 @@ async function boot(): Promise<void> {
       uiAcc = 0;
       ui.update();
     }
+    scene.setClock(state.clock);
     scene.render(dt);
     requestAnimationFrame(frame);
   };

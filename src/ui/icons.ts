@@ -14,6 +14,12 @@ export const ICONS = {
   build: svg(
     '<path d="M3 11 12 4l9 7v9H3z" fill="#e9c88b" stroke="#6b4423" stroke-width="2" stroke-linejoin="round"/><rect x="10" y="14" width="4" height="6" fill="#6b4423"/>',
   ),
+  sun: svg(
+    '<circle cx="12" cy="12" r="5" fill="#ffd24a" stroke="#c98a12" stroke-width="1.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1" stroke="#c98a12" stroke-width="2" stroke-linecap="round"/>',
+  ),
+  moon: svg(
+    '<path d="M15 3a9 9 0 1 0 6 13A7 7 0 0 1 15 3z" fill="#e8ecff" stroke="#5a66a8" stroke-width="1.6"/>',
+  ),
   menu: svg('<path d="M4 6h16M4 12h16M4 18h16" stroke="#4a2f17" stroke-width="2.5" stroke-linecap="round"/>'),
 };
 

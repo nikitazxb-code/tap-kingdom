@@ -94,7 +94,7 @@ export function maxBuildingLevel(k: Kingdom): number {
 }
 
 function discount(k: Kingdom, m: Modifiers): number {
-  return (1 - Math.min(B.maxUpgradeDiscount, sumEffect(k, 'upgradeDiscount'))) * m.upgradeCost;
+  return (1 - Math.min(B.maxUpgradeDiscount, sumEffect(k, 'upgradeDiscount', m))) * m.upgradeCost;
 }
 
 /** Цена улучшения ДО уровня `to`. */

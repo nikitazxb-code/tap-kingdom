@@ -71,6 +71,12 @@ export const gable = (w: number, h: number, d: number, c: number, x = 0, y = 0, 
   return place(g, c, x, y + h / 3, z, 0, -Math.PI / 2);
 };
 
+/** Пометить часть как светящуюся ночью (окна): атрибут `glow` читает шейдер атмосферы. */
+export function glow(p: Part): Part {
+  p.userData.glow = 1;
+  return p;
+}
+
 /** Перенос/поворот набора частей как единого объекта. */
 export function xform(parts: Part[], x: number, z: number, ry: number, y = 0): Part[] {
   m4.compose(pos.set(x, y, z), q.setFromEuler(e.set(0, ry, 0)), one);
@@ -90,7 +96,18 @@ function hash(i: number): number {
  * тона граней, чтобы плоские цвета читались как рукотворная фактура.
  */
 export function finish(parts: Part[], shade = true, aoHeight = 0.45): BufferGeometry {
+  // Атрибут есть у каждой склеенной модели — шейдеру не нужен второй вариант программы.
+  let total = 0;
+  for (const p of parts) total += p.getAttribute('position').count;
+  const glowAttr = new Float32Array(total);
+  let off = 0;
+  for (const p of parts) {
+    const n = p.getAttribute('position').count;
+    if (p.userData.glow) glowAttr.fill(1, off, off + n);
+    off += n;
+  }
   const g = mergeGeometries(parts, false)!;
+  g.setAttribute('glow', new Float32BufferAttribute(glowAttr, 1));
   for (const p of parts) p.dispose();
   if (shade) {
     const p = g.getAttribute('position');

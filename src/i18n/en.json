@@ -160,5 +160,33 @@
     "9": "Tap gently, mind the roof!",
     "10": "Lovely weather for building.",
     "11": "I want a tower too!"
+  },
+  "season": {
+    "spring": "🌱 Spring",
+    "summer": "☀️ Summer",
+    "autumn": "🍂 Autumn",
+    "winter": "❄️ Winter",
+    "left": "Season changes in {time}",
+    "next": "Next: {name}",
+    "came": "{name} has come!",
+    "warn": {
+      "spring": "Spring is near — farms will wake up!",
+      "summer": "Summer is near — tap harder!",
+      "autumn": "Autumn is near — harvest time!",
+      "winter": "Winter is coming — get ready!"
+    }
+  },
+  "time": {
+    "day": "☀️ Day: market {v}",
+    "night": "🌙 Night: tavern {v}"
+  },
+  "mod": {
+    "tap": "Tap gold {v}",
+    "gold": "Taxes {v}",
+    "res": "Resources {v}",
+    "market": "Trade {v}",
+    "buildCost": "Build cost {v}",
+    "upgradeCost": "Upgrade cost {v}",
+    "prod": "{name} {v}"
   }
 }

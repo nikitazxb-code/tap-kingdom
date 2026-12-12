@@ -667,3 +667,68 @@ button {
     opacity: 0;
   }
 }
+
+/* Сезон и время суток: плашка тапается (в отличие от остального верха HUD). */
+.pill.season {
+  pointer-events: auto !important;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  min-height: 44px;
+}
+
+.warn-row {
+  flex-basis: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+.season-warn {
+  padding: 4px 12px;
+  border-radius: 14px;
+  background: #fff3cf;
+  border: 2px solid var(--wood);
+  font-weight: 800;
+  font-size: 14px;
+  white-space: nowrap;
+  animation: warn-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes warn-pulse {
+  50% {
+    transform: scale(1.06);
+  }
+}
+
+.season-body h3 {
+  margin: 10px 0 4px;
+  font-size: 15px;
+}
+
+.effs {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.effs.daynight {
+  margin-top: 8px;
+}
+
+.eff.bad {
+  color: var(--red);
+}
+
+.daynight .eff {
+  opacity: 0.55;
+  color: inherit;
+}
+
+.daynight .eff.now {
+  opacity: 1;
+  color: var(--green);
+}
+
+.effs.dim {
+  opacity: 0.7;
+}

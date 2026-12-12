@@ -22,9 +22,10 @@ import {
 } from 'three';
 import type { Building, Kingdom } from '../core/state';
 import { tierOf } from '../core/buildings';
-import { crowdMix } from '../core/economy';
+import { crowdMix, PROFESSIONS } from '../core/economy';
 import { PLAZA_R, type Plot, townRadius, wallRadius } from '../core/layout';
 import type { BuildingId } from '../data/buildings';
+import { Atmosphere, patchAtmosphere } from './atmosphere';
 import { IsoCamera } from './camera';
 import { BuildingBatch } from './batch';
 import { Life, type Walker } from './life';
@@ -47,6 +48,7 @@ export type Pick =
   | { kind: 'ground'; x: number; z: number };
 
 const BOUNCE_TIME = 0.35;
+const GUARD = PROFESSIONS.indexOf('guard');
 const UP = new Vector3(0, 1, 0);
 
 interface Bounce {
@@ -89,6 +91,10 @@ export class GameScene {
   private readonly tileMat = new MeshBasicMaterial({ color: 0x4caf50, transparent: true, opacity: 0.45 });
   private readonly tile = new Mesh(new PlaneGeometry(1, 1).rotateX(-Math.PI / 2), this.tileMat);
   private readonly sun = new DirectionalLight(0xfff1d6, 2.2);
+  private readonly hemi = new HemisphereLight(0xe4f3ff, 0x6b7a3a, 1.35);
+  private readonly atmo: Atmosphere;
+  private crowd: number[] = [];
+  private asleep = false;
   readonly coins: ParticlePool;
   readonly puffs: ParticlePool;
   private readonly ray = new Raycaster();
@@ -109,7 +115,8 @@ export class GameScene {
     this.scene.background = sky;
     this.scene.fog = new Fog(sky, 48, 85);
 
-    this.scene.add(new HemisphereLight(0xe4f3ff, 0x6b7a3a, 1.35));
+    this.scene.add(this.hemi);
+    patchAtmosphere(this.mat);
     this.sun.position.set(8, 14, 5);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(1024, 1024);
@@ -156,6 +163,22 @@ export class GameScene {
     this.coins = new ParticlePool(coinGeometry(), this.mat, 64, COIN_STYLE, decorRand(7));
     this.puffs = new ParticlePool(puffGeometry(), this.mat, 48, PUFF_STYLE, decorRand(9));
     this.scene.add(this.coins.mesh, this.puffs.mesh);
+    this.atmo = new Atmosphere(this.scene, this.sun, this.hemi);
+  }
+
+  /** Часы мира из стейта: свет, небо, сезонный вид и погода. */
+  setClock(clock: number): void {
+    this.atmo.setClock(clock);
+    if (this.atmo.night !== this.asleep) {
+      this.asleep = this.atmo.night;
+      this.applyCrowd();
+    }
+  }
+
+  /** Ночью на улицах остаются стража и редкие полуночники — остальные спят. */
+  private applyCrowd(): void {
+    const mix = this.asleep ? this.crowd.map((n, i) => (i === GUARD ? n : Math.round(n * 0.15))) : this.crowd;
+    this.life.setCrowd(mix);
   }
 
   setShadows(on: boolean): void {
@@ -204,7 +227,8 @@ export class GameScene {
       this.batch.remove(id);
       this.tiers.delete(id);
     }
-    this.life.setCrowd(crowdMix(k));
+    this.crowd = crowdMix(k);
+    this.applyCrowd();
     return grew;
   }
 
@@ -372,6 +396,7 @@ export class GameScene {
     }
     this.world.update(dt);
     this.life.update(dt);
+    this.atmo.update(dt, this.camera.target.x, this.camera.target.z);
     this.camera.tick(dt);
     this.coins.update(dt);
     this.puffs.update(dt);

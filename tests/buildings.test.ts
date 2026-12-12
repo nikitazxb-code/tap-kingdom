@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+// Фабрика поднимается выше импортов — поэтому динамический import.
+vi.mock('../src/data/time', async (orig) => (await import('./neutralTime')).neutralTime(orig));
 import {
   build,
   buildCost,

@@ -15,7 +15,10 @@ import {
   unlocksAt,
 } from '../core/buildings';
 import { computeRates, getModifiers, levelFactor, population } from '../core/economy';
+import { skyAt } from '../core/daynight';
 import { tapBuffLeft } from '../core/encounters';
+import { nextSeason, seasonAt, seasonLeft } from '../core/seasons';
+import { TIME, type SeasonDef } from '../data/time';
 import { ENCOUNTER } from '../data/encounters';
 import type { OfflineGain } from '../core/offline';
 import { activeKingdom, type GameState, type Lang } from '../core/state';
@@ -58,6 +61,30 @@ function effects(type: BuildingId, level: number): string[] {
   return out;
 }
 
+const pct = (v: number) => `${v > 1 ? '+' : '−'}${Math.round(Math.abs(v - 1) * 100)} %`;
+
+/** Строки эффектов сезона; good — выгодно игроку (скидка на цену тоже выгодна). */
+function seasonEffects(d: SeasonDef): { text: string; good: boolean }[] {
+  const out: { text: string; good: boolean }[] = [];
+  const add = (key: string, v: number | undefined, costLike = false, name?: string) => {
+    if (v === undefined || v === 1) return;
+    out.push({ text: t(key, { v: pct(v), name: name ?? '' }), good: costLike ? v < 1 : v > 1 });
+  };
+  add('mod.tap', d.tap);
+  add('mod.gold', d.gold);
+  add('mod.res', d.res);
+  add('mod.market', d.market);
+  add('mod.buildCost', d.buildCost, true);
+  add('mod.upgradeCost', d.upgradeCost, true);
+  for (const [b, v] of Object.entries(d.prod ?? {})) add('mod.prod', v, false, t(`b.${b}.name`));
+  return out.sort((a, b) => Number(b.good) - Number(a.good));
+}
+
+const fmtTime = (sec: number) => {
+  const s = Math.max(0, Math.ceil(sec));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
 function costHtml(el: HTMLElement, c: Cost, gold: number, res: number): void {
   el.innerHTML = '';
   const g = h('span', 'cost' + (gold < c.gold ? ' short' : ''), '', el);
@@ -88,7 +115,12 @@ export class UI {
   private floaterIdx = 0;
   private readonly overlay: HTMLElement;
   private readonly labels: [HTMLElement, string][] = [];
-  private sheetKind: 'none' | 'build' | 'card' = 'none';
+  private readonly seasonIco: HTMLElement;
+  private readonly seasonName: HTMLElement;
+  private readonly seasonTime: HTMLElement;
+  private readonly warnRow: HTMLElement;
+  private readonly warnEl: HTMLElement;
+  private sheetKind: 'none' | 'build' | 'card' | 'season' = 'none';
   private card: CardTarget = 'hall';
   private refreshSheet: () => void = () => {};
   private placing: BuildingId | null = null;
@@ -110,6 +142,15 @@ export class UI {
     [this.resEl, this.resRate] = pill(ICONS.res);
     [this.popEl] = pill(ICONS.pop);
     this.buffEl = h('div', 'pill buff hidden', '', top);
+    const sp = button('pill season', '', top, () =>
+      this.sheetKind === 'season' ? this.closeSheet() : this.openSeason(),
+    );
+    this.seasonIco = h('i', 'ico', '', sp);
+    this.seasonName = h('b', '', '', sp);
+    this.seasonTime = h('small', '', '', sp);
+    // Отдельной строкой в потоке верхнего HUD: на узком экране плашки переносятся.
+    this.warnRow = h('div', 'warn-row hidden', '', top);
+    this.warnEl = h('span', 'season-warn', '', this.warnRow);
 
     this.hint = h('div', 'tap-hint', '', root);
     this.label(this.hint, 'hud.tapHint');
@@ -159,6 +200,7 @@ export class UI {
     if (this.placing) this.setPlacing(this.placing);
     if (this.sheetKind === 'build') this.openBuild();
     if (this.sheetKind === 'card') this.openCard(this.card);
+    if (this.sheetKind === 'season') this.openSeason();
   }
 
   /** Вызывается ~10 раз в секунду. */
@@ -175,6 +217,19 @@ export class UI {
     this.buffEl.classList.toggle('hidden', buff <= 0);
     if (buff > 0)
       setText(this.buffEl, t('hud.buffTap', { m: ENCOUNTER.minstrelTapMult, s: Math.ceil(buff) }));
+    const sky = skyAt(s.clock);
+    const ico = sky.night ? 'moon' : 'sun';
+    if (this.seasonIco.dataset.k !== ico) {
+      this.seasonIco.dataset.k = ico;
+      this.seasonIco.innerHTML = ICONS[ico];
+    }
+    const se = seasonAt(s.clock);
+    const left = seasonLeft(s.clock);
+    setText(this.seasonName, t(`season.${se.id}`));
+    setText(this.seasonTime, fmtTime(left));
+    const warn = left <= TIME.warnSec;
+    this.warnRow.classList.toggle('hidden', !warn);
+    if (warn) setText(this.warnEl, t(`season.warn.${nextSeason(s.clock).id}`));
     this.hint.classList.toggle(
       'hidden',
       s.stats.taps >= 8 || this.sheetKind !== 'none' || this.placing !== null,
@@ -355,6 +410,49 @@ export class UI {
   /** Перерисовать открытую карточку после действия (уровень, снос). */
   cardChanged(): void {
     if (this.sheetKind === 'card') this.openCard(this.card);
+  }
+
+  // ---------- сезон ----------
+
+  openSeason(): void {
+    this.api.cancelPlacing();
+    this.sheetKind = 'season';
+    const sh = this.sheet;
+    sh.innerHTML = '';
+    sh.classList.remove('hidden');
+    const s = this.api.state();
+    const se = seasonAt(s.clock);
+    const head = h('div', 'sheet-head', '', sh);
+    h('h2', '', t(`season.${se.id}`), head);
+    button('x', '✕', head, () => this.closeSheet());
+    const body = h('div', 'season-body', '', sh);
+    const timer = h('p', 'desc', '', body);
+    const list = (d: SeasonDef, el: HTMLElement) => {
+      for (const e of seasonEffects(d)) h('div', e.good ? 'eff' : 'eff bad', e.text, el);
+    };
+    list(se, h('div', 'effs', '', body));
+    const dn = h('div', 'effs daynight', '', body);
+    const dayEl = h('div', 'eff', t('time.day', { v: pct(TIME.dayMarket) }), dn);
+    const nightEl = h('div', 'eff', t('time.night', { v: pct(TIME.nightTavern) }), dn);
+    const nx = nextSeason(s.clock);
+    h('h3', '', t('season.next', { name: t(`season.${nx.id}`) }), body);
+    list(nx, h('div', 'effs dim', '', body));
+    this.refreshSheet = () => {
+      const st = this.api.state();
+      if (seasonAt(st.clock) !== se) return this.openSeason();
+      setText(timer, t('season.left', { time: fmtTime(seasonLeft(st.clock)) }));
+      const night = skyAt(st.clock).night;
+      dayEl.classList.toggle('now', !night);
+      nightEl.classList.toggle('now', night);
+    };
+    this.refreshSheet();
+  }
+
+  /** Сезон сменился: тост с главным баффом. */
+  seasonChanged(): void {
+    const se = seasonAt(this.api.state().clock);
+    const best = seasonEffects(se).find((e) => e.good);
+    this.toast(t('season.came', { name: t(`season.${se.id}`) }) + (best ? ` ${best.text}` : ''), 'epoch');
   }
 
   closeSheet(): void {

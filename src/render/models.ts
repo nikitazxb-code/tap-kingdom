@@ -1,6 +1,6 @@
 import { BufferGeometry, CylinderGeometry, IcosahedronGeometry } from 'three';
 import type { BuildingId } from '../data/buildings';
-import { box, cone, cyl, finish, gable, place, roof, type Part } from './kit';
+import { box, cone, cyl, finish, gable, glow, place, roof, type Part } from './kit';
 
 /** Фасад моделей смотрит в +z (на дорогу). «Текстура» эпохи = палитра + форма + детали. */
 
@@ -78,7 +78,7 @@ function win(parts: Part[], p: Palette, t: number, x: number, y: number, z: numb
   const H = 0.13;
   if (side) {
     parts.push(box(0.025, H + 0.04, W + 0.04, p.beam, x, y - 0.02, z));
-    parts.push(box(0.03, H, W, p.glass, x + 0.004, y, z));
+    parts.push(glow(box(0.03, H, W, p.glass, x + 0.004, y, z)));
     if (t >= 1) {
       parts.push(box(0.02, H, 0.05, p.accent, x + 0.01, y, z - W / 2 - 0.04));
       parts.push(box(0.02, H, 0.05, p.accent, x + 0.01, y, z + W / 2 + 0.04));
@@ -86,7 +86,7 @@ function win(parts: Part[], p: Palette, t: number, x: number, y: number, z: numb
     return;
   }
   parts.push(box(W + 0.04, H + 0.04, 0.025, p.beam, x, y - 0.02, z));
-  parts.push(box(W, H, 0.03, p.glass, x, y, z + 0.004));
+  parts.push(glow(box(W, H, 0.03, p.glass, x, y, z + 0.004)));
   parts.push(box(0.012, H, 0.035, p.beam, x, y, z + 0.006));
   if (t >= 1) {
     parts.push(box(0.05, H, 0.02, p.accent, x - W / 2 - 0.04, y, z + 0.01));

@@ -1,8 +1,9 @@
 import type { BuildingId } from '../data/buildings';
 import type { Encounter } from './encounters';
+import { TIME } from '../data/time';
 import { getLayout } from './layout';
 
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 /** x/z/rot копируются с участка при постройке: рендер не зависит от раскладки. */
 export interface Building {
@@ -61,6 +62,8 @@ export interface GameState {
   encounter: Encounter | null;
   nextEncounter: number; // 0 — запланировать при первом шаге
   buffs: Buffs;
+  /** Часы мира, с: сутки и сезоны. Идут и офлайн (см. daynight.skipTime). */
+  clock: number;
 }
 
 export function createKingdom(location: number): Kingdom {
@@ -81,6 +84,7 @@ export function createState(seed: number, now: number): GameState {
     encounter: null,
     nextEncounter: 0,
     buffs: { tapUntil: 0, residentAt: 0 },
+    clock: TIME.startDayFrac * TIME.daySec,
   };
 }
 
@@ -119,6 +123,10 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
   2(raw) {
     return { ...raw, encounter: null, nextEncounter: 0, buffs: { tapUntil: 0, residentAt: 0 }, version: 3 };
   },
+  // v3 → v4: часы мира (сутки, сезоны) — старт утром весны.
+  3(raw) {
+    return { ...raw, clock: TIME.startDayFrac * TIME.daySec, version: 4 };
+  },
 };
 
 export function migrate(raw: Raw): Raw {
@@ -147,6 +155,7 @@ export function deserialize(text: string, now: number): GameState {
       throw new Error('bad save: kingdom');
     }
   }
+  if (!Number.isFinite(s.clock)) s.clock = base.clock;
   if (!(s.active >= 0 && s.active < s.kingdoms.length)) s.active = 0;
   return s;
 }
