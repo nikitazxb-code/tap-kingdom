@@ -32,6 +32,7 @@ import { initPlatform } from './platform';
 import { GameAudio } from './audio/audio';
 import { setClickSound } from './ui/dom';
 import { canInterstitial, createPacing, noteAd, noteTap } from './core/ads';
+import { DETAIL_LEVELS, FpsGovernor, startLevel } from './core/autoquality';
 import { attachInput } from './render/input';
 import { GameScene } from './render/scene';
 import { SaveManager } from './save/save';
@@ -56,12 +57,9 @@ async function boot(): Promise<void> {
   // Seed — только для новой игры; дальше PRNG живёт в сохранении.
   const state: GameState = loaded ?? createState(Math.imul(Date.now() | 0, 2654435761), Date.now());
   setLang(state.settings.lang ?? detectLang(platform.getLanguage()));
-  const applyGraphics = () => {
-    const g = state.settings;
-    scene.setQuality(g.quality);
-    // «Низкая» — без теней, даже если они включены.
-    scene.setShadows(g.shadows && g.quality !== 'low');
-  };
+  // «Авто» регулирует детализацию по FPS; ручные уровни фиксированы.
+  let governor = new FpsGovernor(startLevel(state.settings.quality));
+  const applyGraphics = () => scene.setDetail(DETAIL_LEVELS[governor.level], state.settings.shadows);
   applyGraphics();
   scene.sync(activeKingdom(state));
 
@@ -204,6 +202,7 @@ async function boot(): Promise<void> {
     },
     setSettings(patch) {
       Object.assign(state.settings, patch);
+      if (patch.quality) governor = new FpsGovernor(startLevel(patch.quality));
       applyGraphics();
       audio.setVolumes(state.settings.sound, state.settings.music);
       save();
@@ -415,6 +414,7 @@ async function boot(): Promise<void> {
   platform.onVisible(() => {
     if (!hidden) return;
     hidden = false;
+    governor.reset();
     audio.mute('hidden', false);
     const away = (Date.now() - hiddenAt) / 1000;
     hiddenAt = 0;
@@ -498,7 +498,10 @@ async function boot(): Promise<void> {
     fpsFrames++;
     fpsAcc += dt;
     if (fpsAcc >= 0.5) {
-      ui.setFps(fpsFrames / fpsAcc);
+      const fps = fpsFrames / fpsAcc;
+      ui.setFps(fps);
+      // Меню и реклама — не показатель: там рисуется то же, но игрок не играет.
+      if (state.settings.quality === 'auto' && playing && !adPaused && governor.sample(fps)) applyGraphics();
       fpsFrames = 0;
       fpsAcc = 0;
     }

@@ -14,8 +14,8 @@
     "build:all": "npm run build:youtube && npm run build:crazygames && npm run build:poki && npm run build:playgama",
     "preview": "vite preview",
     "test": "vitest run",
-    "lint": "eslint . && prettier --check .",
-    "format": "prettier --write .",
+    "lint": "eslint . && prettier --check src tests tools scripts platform-files \"*.{json,js,ts,html}\"",
+    "format": "prettier --write src tests tools scripts platform-files \"*.{json,js,ts,html}\"",
     "size": "node scripts/size.mjs",
     "i18n:check": "node scripts/i18n-check.mjs",
     "sim": "node tools/sim.mjs"

@@ -159,6 +159,9 @@ function costHtml(el: HTMLElement, c: Cost, gold: number, res: number): void {
   }
 }
 
+/** Видимых тостов одновременно: старые уступают место новым. */
+const MAX_TOASTS = 4;
+
 export class UI {
   private readonly goldEl: HTMLElement;
   private readonly goldRate: HTMLElement;
@@ -562,6 +565,8 @@ export class UI {
   toast(text: string, kind = ''): void {
     const el = h('div', 'toast ' + kind, text, this.toasts);
     setTimeout(() => el.remove(), 2600);
+    // Пачка событий разом (достижения после миграции) не должна закрывать экран.
+    while (this.toasts.childElementCount > MAX_TOASTS) this.toasts.firstElementChild!.remove();
   }
 
   /** Пузырь-реплика жителя над точкой экрана. */

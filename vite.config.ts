@@ -34,6 +34,8 @@ export default defineConfig(({ mode }) => {
     base: './',
     define: platform ? { 'import.meta.env.VITE_PLATFORM': JSON.stringify(platform) } : {},
     plugins: platform ? [platformBuild(platform)] : [],
+    // Наблюдатель dev-сервера держит папки открытыми, и Windows не даёт сборке их очистить.
+    server: { watch: { ignored: ['**/builds/**', '**/dist/**'] } },
     build: {
       outDir: platform ? `builds/${platform}` : 'dist',
       target: 'es2020',

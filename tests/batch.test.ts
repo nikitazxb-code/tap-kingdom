@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { InstancedMesh, Matrix4, MeshBasicMaterial, Vector3 } from 'three';
-import { BuildingBatch } from '../src/render/batch';
+import { BuildingBatch, LAYER_BUILDINGS, LAYER_SHADOW_PROXY } from '../src/render/batch';
 
 const posOf = (batch: BuildingBatch, id: number) => {
   const meshes: InstancedMesh[] = [];
@@ -32,9 +32,21 @@ describe('BuildingBatch', () => {
     expect(meshes.map((m) => m.count).sort()).toEqual([1, 17]);
   });
 
-  it('one draw call per kind regardless of building count', () => {
+  it('one draw call per kind regardless of building count — on screen and in the shadow pass', () => {
     const batch = new BuildingBatch(new MeshBasicMaterial());
     for (let i = 0; i < 300; i++) batch.add(i, i % 2 ? 'farm' : 'house', 0, i, 0);
-    expect(batch.group.children.length).toBe(2);
+    const kids = batch.group.children as InstancedMesh[];
+    const screen = kids.filter((m) => m.layers.isEnabled(LAYER_BUILDINGS));
+    const shadow = kids.filter((m) => m.layers.isEnabled(LAYER_SHADOW_PROXY));
+    expect(screen.length).toBe(2);
+    expect(shadow.length).toBe(2);
+    // Прокси — грубый и с теми же матрицами/числом инстансов, что и модель.
+    for (const p of shadow) {
+      const twin = screen.find((m) => m.instanceMatrix === p.instanceMatrix)!;
+      expect(twin).toBeDefined();
+      expect(p.count).toBe(twin.count);
+      expect(p.castShadow && !twin.castShadow).toBe(true);
+      expect(p.geometry.attributes.position.count / 3).toBeLessThanOrEqual(12);
+    }
   });
 });

@@ -27,7 +27,7 @@ import { PLAZA_R, type Plot, townRadius, wallRadius } from '../core/layout';
 import type { BuildingId } from '../data/buildings';
 import { Atmosphere, patchAtmosphere } from './atmosphere';
 import { IsoCamera } from './camera';
-import { BuildingBatch } from './batch';
+import { BuildingBatch, LAYER_BUILDINGS, LAYER_SHADOW_PROXY } from './batch';
 import { Life, type Walker } from './life';
 import {
   buildingGeometry,
@@ -39,6 +39,7 @@ import {
 } from './models';
 import { COIN_STYLE, ParticlePool, PUFF_STYLE } from './particles';
 import { decorRand, World } from './world';
+import type { Detail } from '../core/autoquality';
 
 export type Pick =
   | { kind: 'hall' }
@@ -124,6 +125,10 @@ export class GameScene {
     this.sun.shadow.bias = -0.0008;
     this.sun.shadow.normalBias = 0.02;
     const sc = this.sun.shadow.camera;
+    // Камера теней: общий слой 0 + теневые прокси зданий (детальные здания — на своём слое).
+    sc.layers.enable(LAYER_SHADOW_PROXY);
+    this.camera.cam.layers.enable(LAYER_BUILDINGS);
+    this.ray.layers.enable(LAYER_BUILDINGS);
     sc.left = sc.bottom = -15;
     sc.right = sc.top = 15;
     sc.near = 1;
@@ -182,18 +187,20 @@ export class GameScene {
     this.life.setCrowd(mix);
   }
 
-  /** Качество: плотность пикселей. Авто — помягче на тач-устройствах (тепло и батарея). */
-  setQuality(q: 'auto' | 'low' | 'medium' | 'high'): void {
-    const touch = matchMedia('(pointer: coarse)').matches;
-    const cap = q === 'low' ? 1 : q === 'medium' || (q === 'auto' && touch) ? 1.5 : 2;
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, cap));
-    const el = this.renderer.domElement;
-    this.resize(el.clientWidth, el.clientHeight);
-  }
-
-  setShadows(on: boolean): void {
-    this.renderer.shadowMap.enabled = on;
-    this.mat.needsUpdate = true;
+  /** Детализация (core/autoquality): плотность пикселей, декор, тени. */
+  setDetail(d: Detail, shadowsAllowed: boolean): void {
+    const pr = Math.min(devicePixelRatio, d.pixelRatio);
+    if (pr !== this.renderer.getPixelRatio()) {
+      this.renderer.setPixelRatio(pr);
+      const el = this.renderer.domElement;
+      this.resize(el.clientWidth, el.clientHeight);
+    }
+    this.world.setDensity(d.decor);
+    const shadows = shadowsAllowed && d.shadows;
+    if (shadows !== this.renderer.shadowMap.enabled) {
+      this.renderer.shadowMap.enabled = shadows;
+      this.mat.needsUpdate = true;
+    }
   }
 
   resize(w: number, h: number): void {

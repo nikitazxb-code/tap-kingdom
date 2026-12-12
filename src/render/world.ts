@@ -449,6 +449,7 @@ export class World {
   private readonly v = new Vector3();
   private readonly sc = new Vector3();
   private t = 0;
+  private density = 1;
 
   constructor(mat: Material) {
     this.layout = getLayout(0);
@@ -620,12 +621,22 @@ export class World {
     return meshFrom(pos, col);
   }
 
+  /** Доля декора (детализация): прореживаем без перестройки раскладки. */
+  setDensity(d: number): void {
+    if (d === this.density) return;
+    this.density = d;
+    if (this.decorList.length) this.placeDecor();
+  }
+
   /** Декор внутри стены вырублен под город; за стеной — лес, кусты, камни. */
   private placeDecor(): void {
     const l = this.layout;
     const r = townRadius(this.level);
     const counts = new Map<string, number>();
-    for (const d of this.decorList) {
+    for (let n = 0; n < this.decorList.length; n++) {
+      // Золотое сечение даёт равномерное прореживание по всему списку и всем видам.
+      if ((n * 0.6180339887) % 1 >= this.density) continue;
+      const d = this.decorList[n];
       const wr = wallRadius(l, r, Math.atan2(d.z, d.x));
       const dist = Math.hypot(d.x, d.z);
       // Внутри стены — только мелочь (и не вплотную к самой стене).
