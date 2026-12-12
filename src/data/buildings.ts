@@ -18,7 +18,7 @@ export interface BuildingDef {
 }
 
 export const BUILDINGS: Record<BuildingId, BuildingDef> = {
-  house: { id: 'house', unlockHall: 1, baseCost: 10, gold: 0.2, pop: 4 },
+  house: { id: 'house', unlockHall: 1, baseCost: 10, gold: 0.2, pop: 1 },
   farm: { id: 'farm', unlockHall: 1, baseCost: 40, res: 0.5 },
   sawmill: { id: 'sawmill', unlockHall: 2, baseCost: 150, res: 1.5 },
   market: { id: 'market', unlockHall: 2, baseCost: 300, convert: 2 },

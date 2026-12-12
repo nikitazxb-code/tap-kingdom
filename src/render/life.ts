@@ -153,12 +153,24 @@ export class Life {
   }
 
   /** Дороги, по которым ходят жители (внутри стены), и русло реки. */
-  setPaths(roads: Pt[][], river: Pt[], wallR: (x: number, z: number) => number, plazaR: number): void {
+  setPaths(
+    roads: Pt[][],
+    river: Pt[],
+    wallR: (x: number, z: number) => number,
+    plazaR: number,
+    well: Pt,
+  ): void {
     const paths: Path[] = [];
     const ring: Pt[] = [];
-    for (let i = 0; i <= 24; i++) {
-      const a = (i / 24) * Math.PI * 2;
-      ring.push([Math.cos(a) * plazaR, Math.sin(a) * plazaR]);
+    // Кольцо вокруг ратуши выгибается наружу у колодца, чтобы жители шли мимо, а не сквозь.
+    const wa = Math.atan2(well[1], well[0]);
+    const wr = Math.hypot(well[0], well[1]);
+    const bulge = Math.max(0, wr + 0.7 - plazaR);
+    for (let i = 0; i <= 48; i++) {
+      const a = (i / 48) * Math.PI * 2;
+      const da = Math.abs(Math.atan2(Math.sin(a - wa), Math.cos(a - wa)));
+      const r = plazaR + bulge * Math.max(0, Math.cos(Math.min(Math.PI / 2, da * 2.4)));
+      ring.push([Math.cos(a) * r, Math.sin(a) * r]);
     }
     paths.push(makePath(ring));
     for (const rd of roads) {

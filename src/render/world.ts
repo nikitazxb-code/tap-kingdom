@@ -1,6 +1,7 @@
 import {
   BufferGeometry,
   CircleGeometry,
+  ConeGeometry,
   CylinderGeometry,
   Color,
   Float32BufferAttribute,
@@ -40,6 +41,7 @@ export function decorRand(seed: number): () => number {
   };
 }
 
+const WELL_R = 1.65;
 const Y_BANK = -0.012;
 const Y_ROAD = 0.002;
 const Y_PLAZA = 0.006;
@@ -242,7 +244,8 @@ function wallGeometry(l: Layout, level: number): BufferGeometry {
 
 // --- Окружение ---
 
-type DecorKind = 'pine' | 'oak' | 'rock' | 'bush' | 'flower';
+type DecorKind =
+  'pine' | 'oak' | 'rock' | 'bush' | 'flower' | 'tuft' | 'pebble' | 'mushroom' | 'stump' | 'reeds';
 
 interface Decor {
   kind: DecorKind;
@@ -251,6 +254,10 @@ interface Decor {
   s: number;
   r: number;
 }
+
+/** Травинка-клинышек, слегка наклонённая. */
+const blade = (h: number, c: number, x: number, z: number, rx: number, rz: number) =>
+  place(new ConeGeometry(0.028, h, 3, 1, true), c, x, h / 2, z, 0, rx, rz);
 
 function decorGeometries(): Record<DecorKind, BufferGeometry> {
   return {
@@ -290,26 +297,97 @@ function decorGeometries(): Record<DecorKind, BufferGeometry> {
       ],
       false,
     ),
+    tuft: finish(
+      [
+        blade(0.15, 0x5a9638, 0, 0, 0.15, 0.1),
+        blade(0.12, 0x6fae45, 0.04, 0.02, -0.25, 0.2),
+        blade(0.11, 0x4f8a32, -0.04, 0.03, 0.2, -0.3),
+        blade(0.1, 0x6fae45, 0.01, -0.04, -0.1, -0.2),
+      ],
+      false,
+    ),
+    pebble: finish(
+      [
+        place(new IcosahedronGeometry(0.06, 0).scale(1.2, 0.5, 1), 0x9a958c, 0, 0.015, 0),
+        place(new IcosahedronGeometry(0.04, 0).scale(1, 0.6, 1.1), 0x857f76, 0.09, 0.01, 0.05),
+        place(new IcosahedronGeometry(0.035, 0).scale(1, 0.6, 1), 0xaaa59c, -0.06, 0.01, 0.07),
+      ],
+      false,
+    ),
+    mushroom: finish(
+      [
+        cyl(0.018, 0.06, 0xf1e6cf, 0, 0, 0, 5),
+        cone(0.05, 0.04, 0xc8443a, 0, 0.06, 0, 6),
+        cyl(0.013, 0.04, 0xf1e6cf, 0.07, 0, 0.03, 5),
+        cone(0.035, 0.03, 0xb98a4a, 0.07, 0.04, 0.03, 6),
+      ],
+      false,
+    ),
+    stump: finish(
+      [
+        cyl(0.11, 0.12, 0x6b4423, 0, 0, 0, 7, 0.1),
+        cyl(0.1, 0.01, 0xc9a26b, 0, 0.12, 0, 7),
+        box(0.05, 0.03, 0.14, 0x5b3a1f, 0.1, 0, 0.06, 0.6),
+      ],
+      true,
+      0.15,
+    ),
+    // Камыш: стебли с коричневыми «початками».
+    reeds: finish(
+      [
+        blade(0.32, 0x7a9a4a, 0, 0, 0.05, 0.05),
+        blade(0.27, 0x6b8a3e, 0.05, 0.03, -0.12, 0.1),
+        blade(0.24, 0x7a9a4a, -0.05, 0.02, 0.1, -0.15),
+        box(0.025, 0.07, 0.025, 0x6b4423, 0, 0.27, 0),
+        box(0.022, 0.06, 0.022, 0x6b4423, -0.03, 0.2, 0.01),
+      ],
+      false,
+    ),
   };
 }
 
-const DECOR_COUNTS: Record<DecorKind, number> = { pine: 190, oak: 110, rock: 45, bush: 100, flower: 120 };
+const DECOR_COUNTS: Record<DecorKind, number> = {
+  pine: 190,
+  oak: 110,
+  rock: 55,
+  bush: 130,
+  flower: 260,
+  tuft: 650,
+  pebble: 170,
+  mushroom: 60,
+  stump: 25,
+  reeds: 80,
+};
+
+/** Мелочь, которую можно класть и внутри города — между участками. */
+const SMALL = new Set<DecorKind>(['flower', 'tuft', 'pebble', 'mushroom']);
 
 function scatterDecor(l: Layout, seed: number): Decor[] {
   const rand = decorRand(seed);
   const out: Decor[] = [];
   for (const kind of Object.keys(DECOR_COUNTS) as DecorKind[]) {
-    for (let n = 0, tries = 0; n < DECOR_COUNTS[kind] && tries < 5000; tries++) {
+    for (let n = 0, tries = 0; n < DECOR_COUNTS[kind] && tries < 6000; tries++) {
       const a = rand() * Math.PI * 2;
-      // Деревья гуще к краю карты — «лес», мелочь ближе к городу.
-      const small = kind === 'flower' || kind === 'bush';
-      const r = (small ? 4 : 5.5) + Math.sqrt(rand()) * (small ? 16 : 22);
+      // Деревья гуще к краю карты — «лес», мелочь ближе к городу и в нём самом.
+      const small = SMALL.has(kind) || kind === 'bush';
+      const r = (SMALL.has(kind) ? PLAZA_R + 0.4 : small ? 4 : 5.5) + Math.sqrt(rand()) * (small ? 18 : 22);
       const x = Math.cos(a) * r;
       const z = Math.sin(a) * r;
-      const clear = kind === 'pine' || kind === 'oak' ? 0.75 : 0.5;
+      const clear = kind === 'pine' || kind === 'oak' ? 0.75 : SMALL.has(kind) ? 0.12 : 0.5;
       if (l.roads.some((rd) => distToLine(x, z, rd) < ROAD_HALF + clear)) continue;
-      if (distToLine(x, z, l.river) < RIVER_HALF + clear) continue;
-      out.push({ kind, x, z, s: 0.75 + rand() * 0.6, r: rand() * Math.PI * 2 });
+      const river = distToLine(x, z, l.river);
+      // Камыш — только по берегам, остальное — в стороне от воды.
+      if (
+        kind === 'reeds'
+          ? river < RIVER_HALF + 0.3 || river > RIVER_HALF + 0.75
+          : river < RIVER_HALF + clear + 0.3
+      )
+        continue;
+      // Под будущими зданиями ничего не растёт.
+      if (SMALL.has(kind) && l.plots.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < 0.36)) continue;
+      const s =
+        kind === 'tuft' ? 1.3 + rand() * 0.7 : SMALL.has(kind) ? 0.9 + rand() * 0.5 : 0.75 + rand() * 0.6;
+      out.push({ kind, x, z, s, r: rand() * Math.PI * 2 });
       n++;
     }
   }
@@ -375,6 +453,13 @@ export class World {
 
   get current(): Layout {
     return this.layout;
+  }
+
+  /** Колодец на площади — между первыми двумя лучами (его обходят жители). */
+  get well(): Pt {
+    const l = this.layout;
+    const a = Math.atan2(l.roads[0][0][1], l.roads[0][0][0]) + Math.PI / l.radials;
+    return [Math.cos(a) * WELL_R, Math.sin(a) * WELL_R];
   }
 
   private groundGeometry(): BufferGeometry {
@@ -468,9 +553,7 @@ export class World {
       ),
     ];
     // Колодец и фонари по краю площади.
-    const wellA = Math.atan2(l.roads[0][0][1], l.roads[0][0][0]) + Math.PI / l.radials;
-    const wx = Math.cos(wellA) * 1.65;
-    const wz = Math.sin(wellA) * 1.65;
+    const [wx, wz] = this.well;
     parts.push(cyl(0.2, 0.18, 0x9a9286, wx, 0, wz, 8), cyl(0.15, 0.02, 0x3b6f9a, wx, 0.17, wz, 8));
     parts.push(
       box(0.03, 0.35, 0.03, 0x5b3a1f, wx - 0.16, 0.18, wz),
@@ -511,7 +594,13 @@ export class World {
     for (const d of this.decorList) {
       const wr = wallRadius(l, r, Math.atan2(d.z, d.x));
       const dist = Math.hypot(d.x, d.z);
-      if (dist < wr + (d.kind === 'pine' || d.kind === 'oak' ? 0.9 : 0.45)) continue;
+      // Внутри стены — только мелочь (и не вплотную к самой стене).
+      if (
+        SMALL.has(d.kind)
+          ? Math.abs(dist - wr) < 0.35
+          : dist < wr + (d.kind === 'pine' || d.kind === 'oak' ? 0.9 : 0.45)
+      )
+        continue;
       const key = dist < SHADOW_R ? d.kind : `${d.kind}+`;
       const im = this.decor.get(key)!;
       const i = counts.get(key) ?? 0;

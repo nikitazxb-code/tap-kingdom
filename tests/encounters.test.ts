@@ -99,12 +99,12 @@ describe('crowd', () => {
     const s = createState(1, 0);
     const k = activeKingdom(s);
     expect(crowdMix(k)).toEqual([0, 0, 0, 0, 0]);
-    k.buildings.push({ id: 1, type: 'house', x: 0, z: 0, rot: 0, level: 2 }); // 8 жителей
+    k.buildings.push({ id: 1, type: 'house', x: 0, z: 0, rot: 0, level: 3 }); // 3 жителя: по одному за уровень
     k.buildings.push({ id: 2, type: 'farm', x: 0, z: 0, rot: 0, level: 1 });
     const mix = crowdMix(k);
-    expect(mix.reduce((a, b) => a + b, 0)).toBe(8);
+    expect(mix.reduce((a, b) => a + b, 0)).toBe(3);
     expect(mix[1]).toBeGreaterThan(0);
-    k.buildings[0].level = 50;
+    k.buildings[0].level = 80;
     expect(crowdMix(k).reduce((a, b) => a + b, 0)).toBe(60);
   });
 });

@@ -218,7 +218,10 @@ export function wallSegments(l: Layout, hallLevel: number): WallSeg[] {
     const b = pt(i + 1);
     const mx = (a[0] + b[0]) / 2;
     const mz = (a[1] + b[1]) / 2;
-    const gate = l.roads.slice(0, l.radials).some((rd) => distToLine(mx, mz, rd) < 0.5);
+    // Разрыв, если дорога задевает любую часть пролёта: забор не должен лечь на полотно.
+    const gate = l.roads
+      .slice(0, l.radials)
+      .some((rd) => [a, b, [mx, mz] as Pt].some(([x, z]) => distToLine(x, z, rd) < ROAD_HALF + 0.12));
     const water = distToLine(mx, mz, l.river) < RIVER_HALF + 0.3;
     // Порядок стройки: 0 у главных ворот, 1 — напротив.
     const order = Math.min(i + 0.5, n - i - 0.5) / (n / 2);

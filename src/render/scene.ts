@@ -207,6 +207,7 @@ export class GameScene {
         l.river,
         (x, z) => wallRadius(l, r, Math.atan2(z, x)),
         PLAZA_R - 0.45,
+        this.world.well,
       );
     }
     const ht = tierOf(k.hallLevel);
