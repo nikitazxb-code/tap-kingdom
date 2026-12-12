@@ -11,6 +11,12 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   return el;
 }
 
+let clickSound: () => void = () => {};
+/** UI не знает про аудио — звук клика подставляет main. */
+export function setClickSound(fn: () => void): void {
+  clickSound = fn;
+}
+
 /** Кнопка, реагирующая на click (работает и для тача, и для мыши). */
 export function button(
   cls: string,
@@ -20,7 +26,10 @@ export function button(
 ): HTMLButtonElement {
   const b = h('button', cls, text, parent);
   b.type = 'button';
-  b.addEventListener('click', onClick);
+  b.addEventListener('click', () => {
+    clickSound();
+    onClick();
+  });
   return b;
 }
 

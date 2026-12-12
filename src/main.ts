@@ -19,9 +19,9 @@ import { foundKingdom, switchKingdom } from './core/kingdoms';
 import { addDouble, advanceTutorial, checkAchievements, claimDaily, claimGift, localDay } from './core/meta';
 import { TUTORIAL } from './data/meta';
 import { LOCATIONS } from './data/kingdoms';
-import { skipTime } from './core/daynight';
+import { isNight, skipTime } from './core/daynight';
 import { FixedStep } from './core/loop';
-import { SEASON_SEC, seasonIndex } from './core/seasons';
+import { SEASON_SEC, seasonAt, seasonIndex } from './core/seasons';
 import { TIME } from './data/time';
 import { applyOffline, computeOffline, type OfflineGain } from './core/offline';
 import { activeKingdom, createState, type GameState } from './core/state';
@@ -29,6 +29,8 @@ import { BALANCE } from './data/balance';
 import type { BuildingId } from './data/buildings';
 import { detectLang, fmt, setLang, t } from './i18n/i18n';
 import { initPlatform } from './platform';
+import { GameAudio } from './audio/audio';
+import { setClickSound } from './ui/dom';
 import { canInterstitial, createPacing, noteAd, noteTap } from './core/ads';
 import { attachInput } from './render/input';
 import { GameScene } from './render/scene';
@@ -62,6 +64,15 @@ async function boot(): Promise<void> {
   };
   applyGraphics();
   scene.sync(activeKingdom(state));
+
+  const audio = new GameAudio();
+  audio.setVolumes(state.settings.sound, state.settings.music);
+  // Контекст — только после жеста; повторные вызовы снимают iOS-«прерывание».
+  for (const ev of ['pointerdown', 'keydown', 'touchend'] as const)
+    window.addEventListener(ev, audio.unlock, { capture: true, passive: true });
+  audio.mute('platform', !platform.audioEnabled());
+  platform.onAudioChange((on) => audio.mute('platform', !on));
+  setClickSound(() => audio.play('ui'));
 
   // Логика стоит, пока идёт реклама или игра свёрнута; свёрнутая — ещё и не рисуется.
   let adPaused = false;
@@ -116,6 +127,7 @@ async function boot(): Promise<void> {
       const b = activeKingdom(state).buildings.find((x) => x.id === id)!;
       scene.bounce(id, r.tierUp ? 0.4 : 0.15);
       scene.puff(b, r.tierUp ? 14 : 3, r.tierUp ? 1 : 0.5);
+      audio.play(r.tierUp ? 'epoch' : 'upgrade');
       if (r.tierUp) {
         scene.coinBurst(b, 12, 0.8);
         ui.toast(t('toast.epoch', { name: t(`tier.${tierOf(b.level)}`) }), 'epoch');
@@ -139,6 +151,7 @@ async function boot(): Promise<void> {
       const grew = scene.sync(k);
       scene.bounce('hall', 0.4);
       scene.coinBurst('hall', 20, 1.2);
+      audio.play(r.tierUp ? 'epoch' : 'upgrade');
       scene.puff('hall', r.tierUp ? 24 : 8, r.tierUp ? 1.4 : 1);
       if (r.tierUp) ui.toast(t('toast.hallEra', { name: t(`hallTier.${tierOf(k.hallLevel)}`) }), 'epoch');
       else ui.toast(t('toast.hallUp', { lv: k.hallLevel }));
@@ -163,6 +176,7 @@ async function boot(): Promise<void> {
     claimDaily() {
       const v = claimDaily(state, localDay(Date.now(), new Date().getTimezoneOffset()));
       if (!v) return;
+      audio.play('coin');
       ui.toast(t('toast.daily', { v: rewardText(v) }), 'epoch');
       save();
     },
@@ -184,12 +198,14 @@ async function boot(): Promise<void> {
       const v = claimGift(state);
       if (!v) return;
       scene.coinBurst('hall', 16, 1.2);
+      audio.play('coin');
       ui.toast(t('toast.gift', { v: rewardText(v) }), 'epoch');
       save();
     },
     setSettings(patch) {
       Object.assign(state.settings, patch);
       applyGraphics();
+      audio.setVolumes(state.settings.sound, state.settings.music);
       save();
     },
     resetProgress() {
@@ -215,6 +231,7 @@ async function boot(): Promise<void> {
       const k = activeKingdom(state);
       enterKingdom();
       const name = t(`loc.${LOCATIONS[k.location].id}.name`);
+      audio.play('epoch');
       ui.toast(t('toast.founded', { name }), 'epoch');
       if (r.renown > 0)
         ui.toast(t('toast.renown', { n: r.renown, p: Math.round(state.renown * BALANCE.renownBonus * 100) }));
@@ -285,6 +302,7 @@ async function boot(): Promise<void> {
     hallTap() {
       noteTap(pacing, Date.now());
       const r = doTap(state);
+      audio.play(r.crit ? 'crit' : 'tap');
       if (r.crit && state.settings.vibration) navigator.vibrate?.(25);
       scene.bounce('hall', r.crit ? 0.25 : 0.1);
       scene.coinBurst('hall', r.crit ? 8 : 2, r.crit ? 1.2 : 0.8);
@@ -300,6 +318,7 @@ async function boot(): Promise<void> {
         const c = claimEncounter(state);
         if (!c || !at) return;
         scene.coinBurstAt(at.x, at.z, c.gold > 0 ? 16 : 6, 1.1);
+        audio.play('coin');
         scene.toScreen(at.x, 1.2, at.z, floatAt);
         if (c.gold > 0) ui.floater(floatAt.x, floatAt.y, '+' + fmt(c.gold), true);
         ui.toast(t(`event.${c.type}.claim`, { g: fmt(c.gold) }), 'epoch');
@@ -331,6 +350,7 @@ async function boot(): Promise<void> {
         scene.sync(k);
         scene.bounce(b.id, 0.3);
         scene.puff(b, 6, 0.7);
+        audio.play('build');
         ui.toast(t('toast.built', { name: t(`b.${type}.name`) }));
         save();
         if (k.gold >= buildCost(k, type, getModifiers(state))) {
@@ -373,10 +393,12 @@ async function boot(): Promise<void> {
 
   platform.onPause(() => {
     adPaused = true;
+    audio.mute('ad', true);
     input.setEnabled(false);
   });
   platform.onResume(() => {
     adPaused = false;
+    audio.mute('ad', false);
     // Реклама из окна бонусов/офлайна: окно ещё открыто — карта не должна ловить тапы.
     input.setEnabled(!ui.overlayOpen);
   });
@@ -386,12 +408,14 @@ async function boot(): Promise<void> {
   platform.onHidden(() => {
     if (hidden) return;
     hidden = true;
+    audio.mute('hidden', true);
     hiddenAt = Date.now();
     save();
   });
   platform.onVisible(() => {
     if (!hidden) return;
     hidden = false;
+    audio.mute('hidden', false);
     const away = (Date.now() - hiddenAt) / 1000;
     hiddenAt = 0;
     last = performance.now();
@@ -408,7 +432,7 @@ async function boot(): Promise<void> {
       if (e.key === 'n') state.clock += TIME.daySec / 2;
       if (e.key === 'm') state.clock += SEASON_SEC;
     });
-    Object.assign(window, { game: { state, scene, ui, offer: offerOffline } });
+    Object.assign(window, { game: { state, scene, ui, audio, offer: offerOffline } });
   }
 
   const loading = document.getElementById('loading')!;
@@ -441,11 +465,15 @@ async function boot(): Promise<void> {
       for (let n = step.advance(dt); n > 0; n--) {
         tick(state, step.step);
         const c = stepEncounters(state);
-        if (c.spawned) ui.toast(t(`event.${c.spawned.type}.appear`));
+        if (c.spawned) {
+          audio.play('event');
+          ui.toast(t(`event.${c.spawned.type}.appear`));
+        }
       }
       const si = seasonIndex(state.clock);
       if (si !== season) {
         season = si;
+        audio.play('season');
         ui.seasonChanged();
       }
       scene.setEncounter(state.encounter);
@@ -480,6 +508,7 @@ async function boot(): Promise<void> {
       ui.update();
     }
     scene.setClock(state.clock);
+    audio.update(isNight(state.clock), seasonAt(state.clock).id === 'winter');
     scene.render(dt);
   };
   requestAnimationFrame(frame);
