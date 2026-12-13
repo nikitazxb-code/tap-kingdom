@@ -18,7 +18,8 @@
     "format": "prettier --write src tests tools scripts platform-files \"*.{json,js,ts,html}\"",
     "size": "node scripts/size.mjs",
     "i18n:check": "node scripts/i18n-check.mjs",
-    "sim": "node tools/sim.mjs"
+    "sim": "node tools/sim.mjs",
+    "deploy": "npm run build && node scripts/deploy-pages.mjs"
   },
   "type": "module",
   "dependencies": {
