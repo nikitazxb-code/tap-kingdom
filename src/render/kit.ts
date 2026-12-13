@@ -53,11 +53,26 @@ export function place(
   return ng;
 }
 
-/** Коробка, стоящая на y (а не центрированная). */
+/**
+ * Убрать группу граней (донышко): камера смотрит сверху под 35° и никогда его не видит,
+ * а треугольники в городе на сотню зданий — главный бюджет кадра.
+ */
+function dropGroup<T extends BufferGeometry>(g: T, group: number): T {
+  const grp = g.groups[group];
+  if (!grp || !g.index) return g;
+  const idx = g.index.array;
+  const { start, count } = grp;
+  g.setIndex([...idx.slice(0, start), ...idx.slice(start + count)]);
+  g.clearGroups();
+  return g;
+}
+
+/** Коробка, стоящая на y (а не центрированная), без нижней грани. */
 export const box = (w: number, h: number, d: number, c: number, x = 0, y = 0, z = 0, ry = 0) =>
-  place(new BoxGeometry(w, h, d), c, x, y + h / 2, z, ry);
+  place(dropGroup(new BoxGeometry(w, h, d), 3), c, x, y + h / 2, z, ry);
+/** Цилиндр без нижней крышки. */
 export const cyl = (r: number, h: number, c: number, x = 0, y = 0, z = 0, seg = 8, rTop = r) =>
-  place(new CylinderGeometry(rTop, r, h, seg), c, x, y + h / 2, z);
+  place(dropGroup(new CylinderGeometry(rTop, r, h, seg), 2), c, x, y + h / 2, z);
 /** Конус без донышка: в изометрии оно не видно, а треугольники экономим. */
 export const cone = (r: number, h: number, c: number, x = 0, y = 0, z = 0, seg = 6, ry = 0) =>
   place(new ConeGeometry(r, h, seg, 1, true), c, x, y + h / 2, z, ry);

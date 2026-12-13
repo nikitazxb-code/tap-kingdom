@@ -1,4 +1,5 @@
 import {
+  BoxGeometry,
   BufferGeometry,
   CircleGeometry,
   ConeGeometry,
@@ -12,6 +13,7 @@ import {
   Matrix4,
   Mesh,
   MeshLambertMaterial,
+  OctahedronGeometry,
   PlaneGeometry,
   Quaternion,
   Vector3,
@@ -24,13 +26,17 @@ import {
   type Pt,
   RIVER_HALF,
   ROAD_HALF,
+  type Sea,
+  coastWobble,
+  seaDist,
   townRadius,
   wallRadius,
   wallSegments,
   type WallSeg,
 } from '../core/layout';
-import { box, cone, cyl, finish, place, roof, xform, type Part } from './kit';
+import { box, cone, cyl, finish, glow, place, roof, xform, type Part } from './kit';
 import { lookOf, type Look } from './looks';
+import { landmarkGeometry } from './models';
 
 /** Декор вокруг города; только косметика, на сохранение не влияет. */
 export function decorRand(seed: number): () => number {
@@ -195,58 +201,197 @@ function wallTower(kind: number): Part[] {
   return p;
 }
 
-function gatePost(kind: number): Part[] {
+/** Проём ворот: дорога (0.76) плюс запас, столбы стоят уже на обочине. */
+const GATE_W = ROAD_HALF * 2 + 0.3;
+
+/** Створка: петля в начале координат, полотно вдоль +x. */
+function leaf(len: number, h: number, kind: number): Part[] {
   if (kind === 0)
-    return [box(0.09, 0.6, 0.09, 0x6b4a2a), cone(0.08, 0.1, 0xb08a5a, 0, 0.6, 0, 4, Math.PI / 4)];
-  if (kind === 1) return [box(0.2, 0.85, 0.2, STAKE), roof(0.2, 0.22, 0x8d3a20, 0, 0.85)];
-  return wallTower(kind);
+    return [
+      box(len, 0.03, 0.025, WOOD, len / 2, 0.08, 0),
+      box(len, 0.03, 0.025, WOOD, len / 2, h - 0.04, 0),
+      box(0.03, h, 0.03, 0x6b4a2a, len - 0.02, 0, 0),
+      place(
+        new CylinderGeometry(0.012, 0.012, Math.hypot(len, h - 0.1), 4),
+        WOOD,
+        len / 2,
+        h / 2,
+        0,
+        0,
+        0,
+        -Math.atan2(len, h - 0.1),
+      ),
+    ];
+  return [
+    box(len, h, 0.05, kind === 1 ? 0x7a5230 : 0x6b4423, len / 2, 0, 0),
+    box(len, 0.05, 0.07, 0x3a3a3a, len / 2, h * 0.22, 0),
+    box(len, 0.05, 0.07, 0x3a3a3a, len / 2, h * 0.72, 0),
+  ];
+}
+
+/**
+ * Ворота в локальной системе: x — вдоль стены, проём по центру, +z — внутрь города.
+ * Створки распахнуты внутрь, у камня и замка — надвратная башня с поднятой решёткой.
+ */
+function gateModel(kind: number): Part[] {
+  const hw = GATE_W / 2;
+  const p: Part[] = [];
+  const leaves = (len: number, h: number) => {
+    for (const s of [-1, 1]) {
+      const lp = leaf(len, h, kind);
+      // Левая створка смотрит в +x, правая — в −x; обе повёрнуты внутрь (+z).
+      p.push(...xform(lp, s * hw, 0, s < 0 ? -1.15 : Math.PI + 1.15));
+    }
+  };
+  if (kind === 0) {
+    for (const s of [-1, 1]) {
+      p.push(box(0.1, 0.66, 0.1, 0x6b4a2a, s * hw, 0, 0));
+      p.push(cone(0.08, 0.1, 0xb08a5a, s * hw, 0.66, 0, 4, Math.PI / 4));
+    }
+    p.push(box(GATE_W + 0.2, 0.06, 0.06, WOOD, 0, 0.6, 0));
+    p.push(roof(0.12, 0.08, 0x8d3a20, 0, 0.66));
+    leaves(hw - 0.04, 0.34);
+    return p;
+  }
+  if (kind === 1) {
+    // Две бревенчатые вышки и мостик над проходом.
+    for (const s of [-1, 1]) {
+      const x = s * (hw + 0.13);
+      p.push(box(0.26, 1.05, 0.26, STAKE, x, 0, 0));
+      for (let y = 0.15; y < 1.0; y += 0.18) p.push(box(0.28, 0.03, 0.28, 0x6b4a2a, x, y, 0));
+      p.push(box(0.34, 0.05, 0.34, 0x6b4a2a, x, 1.05, 0));
+      p.push(roof(0.27, 0.26, 0x8d3a20, x, 1.1));
+    }
+    p.push(box(GATE_W + 0.1, 0.08, 0.3, 0x6b4a2a, 0, 0.82, 0));
+    for (const z of [-0.13, 0.13]) p.push(box(GATE_W + 0.1, 0.03, 0.03, WOOD, 0, 0.98, z));
+    leaves(hw - 0.02, 0.6);
+    return p;
+  }
+  const castle = kind >= 3;
+  const c = castle ? 0xe2dccd : 0xa59d90;
+  const dark = castle ? 0xc9c1ae : 0x8b8478;
+  const top = castle ? 1.35 : 1.1;
+  const th = castle ? 0.5 : 0.42;
+  for (const s of [-1, 1]) {
+    const x = s * (hw + th / 2);
+    if (castle) {
+      p.push(cyl(0.33, 1.75, c, x, 0, 0, 8, 0.3));
+      p.push(cyl(0.36, 0.1, dark, x, 1.75, 0, 8));
+      p.push(roof(0.37, 0.6, 0x2e4c8f, x, 1.85, 0, 8));
+      p.push(glow(box(0.06, 0.12, 0.02, 0x2b4a7a, x, 1.2, -0.33)));
+    } else {
+      p.push(box(th, 1.3, th + 0.04, c, x, 0, 0));
+      p.push(box(th + 0.08, 0.08, th + 0.12, dark, x, 1.3, 0));
+      p.push(roof(th * 0.72, 0.36, 0x7a5a3a, x, 1.38));
+    }
+  }
+  // Свод над проходом с зубцами снаружи.
+  const span = GATE_W + 0.04;
+  p.push(box(span, top - 0.78, th, c, 0, 0.78, 0));
+  p.push(box(span + 0.04, 0.05, th + 0.06, dark, 0, top, 0));
+  for (const fx of [-0.3, 0, 0.3]) p.push(box(0.14, 0.12, 0.08, c, fx * span, top + 0.05, -th / 2));
+  // Поднятая решётка: только нижние зубья видны из-под свода.
+  for (let x = -hw + 0.08; x < hw; x += 0.13)
+    p.push(box(0.025, 0.14, 0.025, 0x3a3a3a, x, 0.66, -th / 2 + 0.06));
+  p.push(box(GATE_W, 0.025, 0.025, 0x3a3a3a, 0, 0.74, -th / 2 + 0.06));
+  if (castle) {
+    // Герб над аркой.
+    p.push(box(0.2, 0.26, 0.02, 0x2f63c9, 0, 0.88, -th / 2 - 0.01));
+    p.push(box(0.08, 0.08, 0.025, 0xe8c14a, 0, 1.0, -th / 2 - 0.015));
+  }
+  leaves(hw - 0.02, 0.68);
+  return p;
+}
+
+/** Где дорога пересекает хорду разрыва и куда она идёт. */
+function roadCrossing(l: Layout, a: Pt, b: Pt): { p: Pt; dx: number; dz: number } {
+  for (let r = 0; r < l.radials; r++) {
+    const rd = l.roads[r];
+    for (let i = 1; i < rd.length; i++) {
+      const x = segX(a, b, rd[i - 1], rd[i]);
+      if (!x) continue;
+      const dx = rd[i][0] - rd[i - 1][0];
+      const dz = rd[i][1] - rd[i - 1][1];
+      const len = Math.hypot(dx, dz);
+      return { p: x, dx: dx / len, dz: dz / len };
+    }
+  }
+  const p: Pt = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  const len = Math.hypot(p[0], p[1]) || 1;
+  return { p, dx: p[0] / len, dz: p[1] / len };
 }
 
 function wallGeometry(l: Layout, level: number): BufferGeometry {
   const segs = wallSegments(l, level);
   const parts: Part[] = [];
   const n = segs.length;
+  const piece = (a: Pt, b: Pt, kind: number) => {
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (kind < 0 || len < 0.06) return;
+    const f = segFrame({ a, b, kind, gate: false, water: false });
+    parts.push(...xform(wallPiece(kind, len), f.x, f.z, f.ry));
+  };
   for (let i = 0; i < n; i++) {
     const s = segs[i];
-    const f = segFrame(s);
-    if (s.water) continue;
-    if (!s.gate) parts.push(...xform(wallPiece(s.kind, f.len), f.x, f.z, f.ry));
     const prev = segs[(i + n - 1) % n];
+    if (s.water || s.gate || s.kind < 0) continue;
+    piece(s.a, s.b, s.kind);
     // Башни на стыках каменной стены — реже на простой, чаще на замковой.
     const every = s.kind >= 3 ? 4 : 6;
-    if (!s.gate && !prev.gate && s.kind >= 2 && prev.kind >= 2 && i % every === 0)
-      parts.push(...xform(wallTower(s.kind), s.a[0], s.a[1], f.ry));
-    // Ворота: столбы/башни по краям разрыва и перекладина.
-    if (s.gate !== prev.gate) {
-      const kind = s.gate ? prev.kind : s.kind;
-      parts.push(...xform(gatePost(kind), s.a[0], s.a[1], f.ry));
-    }
-    if (s.gate && !prev.gate) {
-      let j = i;
-      while (segs[(j + 1) % n].gate && j - i < 3) j++;
-      const e = segs[j % n].b;
-      const dx = e[0] - s.a[0];
-      const dz = e[1] - s.a[1];
-      const kind = prev.kind;
-      const y = kind === 0 ? 0.5 : kind === 1 ? 0.72 : kind === 2 ? 0.85 : 1.15;
-      const c = kind >= 2 ? (kind >= 3 ? 0xe2dccd : 0xa59d90) : 0x6b4a2a;
-      parts.push(
-        ...xform(
-          [box(Math.hypot(dx, dz), 0.1, kind >= 2 ? 0.3 : 0.08, c, 0, y, 0)],
-          (s.a[0] + e[0]) / 2,
-          (s.a[1] + e[1]) / 2,
-          Math.atan2(-dz, dx),
-        ),
-      );
-    }
+    if (!prev.gate && s.kind >= 2 && prev.kind >= 2 && i % every === 0)
+      parts.push(...xform(wallTower(s.kind), s.a[0], s.a[1], segFrame(s).ry));
   }
-  return finish(parts, true, 0.3);
+  // Ворота: стена доводится до столбов, проём ровно по ширине дороги.
+  for (let i = 0; i < n; i++) {
+    const s = segs[i];
+    const prev = segs[(i + n - 1) % n];
+    if (!s.gate || prev.gate) continue;
+    let j = i;
+    while (segs[(j + 1) % n].gate && j - i < 8) j++;
+    const next = segs[(j + 1) % n];
+    const kind = Math.max(prev.kind, next.kind);
+    if (kind < 0) continue;
+    const a = s.a;
+    const b = segs[j % n].b;
+    const c = roadCrossing(l, a, b);
+    // Ось ворот — поперёк дороги; +z модели смотрит к центру города.
+    const out = c.p[0] * c.dx + c.p[1] * c.dz >= 0 ? 1 : -1;
+    const tx = -c.dz * out;
+    const tz = c.dx * out;
+    const ry = Math.atan2(-tz, tx);
+    const hw = GATE_W / 2 + (kind >= 2 ? (kind >= 3 ? 0.5 : 0.42) : kind === 1 ? 0.26 : 0);
+    const g1: Pt = [c.p[0] - tx * hw, c.p[1] - tz * hw];
+    const g2: Pt = [c.p[0] + tx * hw, c.p[1] + tz * hw];
+    const d1 = Math.hypot(a[0] - g1[0], a[1] - g1[1]);
+    const d2 = Math.hypot(a[0] - g2[0], a[1] - g2[1]);
+    const [ga, gb] = d1 < d2 ? [g1, g2] : [g2, g1];
+    piece(a, ga, prev.kind);
+    piece(gb, b, next.kind);
+    parts.push(...xform(gateModel(kind), c.p[0], c.p[1], ry));
+  }
+  return parts.length ? finish(parts, true, 0.3) : new BufferGeometry();
 }
 
 // --- Окружение ---
 
 type DecorKind =
-  'pine' | 'oak' | 'rock' | 'bush' | 'flower' | 'tuft' | 'pebble' | 'mushroom' | 'stump' | 'reeds' | 'peak';
+  | 'pine'
+  | 'oak'
+  | 'rock'
+  | 'bush'
+  | 'flower'
+  | 'tuft'
+  | 'pebble'
+  | 'mushroom'
+  | 'stump'
+  | 'reeds'
+  | 'peak'
+  | 'cliff'
+  | 'deadtree'
+  | 'boat'
+  | 'field'
+  | 'hay'
+  | 'mill';
 
 interface Decor {
   kind: DecorKind;
@@ -256,9 +401,29 @@ interface Decor {
   r: number;
 }
 
+/** Бочаг на болоте: центр и радиус. */
+interface Pond {
+  x: number;
+  z: number;
+  r: number;
+}
+
 /** Травинка-клинышек, слегка наклонённая. */
 const blade = (h: number, c: number, x: number, z: number, rx: number, rz: number) =>
   place(new ConeGeometry(0.028, h, 3, 1, true), c, x, h / 2, z, 0, rx, rz);
+
+/** Лопасть мельницы: длинная по локальной y, повёрнута на угол `a` вокруг оси вала (z). */
+const sail = (a: number, y: number, z: number) =>
+  place(
+    new BoxGeometry(0.12, 0.62, 0.015),
+    0xf3efe6,
+    Math.sin(a) * 0.36,
+    y + Math.cos(a) * 0.36,
+    z,
+    0,
+    0,
+    -a,
+  );
 
 function decorGeometries(): Record<DecorKind, BufferGeometry> {
   return {
@@ -309,9 +474,10 @@ function decorGeometries(): Record<DecorKind, BufferGeometry> {
     ),
     pebble: finish(
       [
-        place(new IcosahedronGeometry(0.06, 0).scale(1.2, 0.5, 1), 0x9a958c, 0, 0.015, 0),
-        place(new IcosahedronGeometry(0.04, 0).scale(1, 0.6, 1.1), 0x857f76, 0.09, 0.01, 0.05),
-        place(new IcosahedronGeometry(0.035, 0).scale(1, 0.6, 1), 0xaaa59c, -0.06, 0.01, 0.07),
+        // Октаэдры: на таком размере не отличить от икосаэдра, а треугольников втрое меньше.
+        place(new OctahedronGeometry(0.06, 0).scale(1.2, 0.5, 1), 0x9a958c, 0, 0.015, 0, 0.4),
+        place(new OctahedronGeometry(0.04, 0).scale(1, 0.6, 1.1), 0x857f76, 0.09, 0.01, 0.05, 1.1),
+        place(new OctahedronGeometry(0.035, 0).scale(1, 0.6, 1), 0xaaa59c, -0.06, 0.01, 0.07, 0.7),
       ],
       false,
     ),
@@ -333,15 +499,28 @@ function decorGeometries(): Record<DecorKind, BufferGeometry> {
       true,
       0.15,
     ),
-    // Гора на горизонте со снежной шапкой (горы, север).
+    // Гора со снежной шапкой (горы, север).
     peak: finish(
       [
         cone(2.4, 3.4, 0x7f7b74, 0, 0, 0, 6),
         cone(1.6, 2.2, 0x8f8a82, 1.5, 0, 0.6, 5),
+        cone(1.2, 1.5, 0x87827a, -1.3, 0, 0.9, 5),
         cone(1.0, 1.45, 0xf2f5f8, 0, 2.0, 0, 6),
+        cone(0.62, 0.8, 0xf2f5f8, 1.5, 1.42, 0.6, 5),
       ],
       true,
       0.6,
+    ),
+    // Скальный выступ: груда крупных глыб у подножия хребта.
+    cliff: finish(
+      [
+        place(new IcosahedronGeometry(0.8, 0).scale(1, 1.25, 0.85), 0x8a857c, 0, 0.55, 0),
+        place(new IcosahedronGeometry(0.55, 0).scale(1, 1.1, 1), 0x9a958c, 0.75, 0.3, 0.3),
+        place(new IcosahedronGeometry(0.42, 0), 0x7f7a72, -0.65, 0.2, 0.45),
+        place(new IcosahedronGeometry(0.3, 0).scale(1.2, 0.4, 1), 0x6f9a4a, 0.1, 1.42, 0),
+      ],
+      true,
+      0.8,
     ),
     // Камыш: стебли с коричневыми «початками».
     reeds: finish(
@@ -354,6 +533,60 @@ function decorGeometries(): Record<DecorKind, BufferGeometry> {
       ],
       false,
     ),
+    // Сухое болотное дерево: серый ствол и голые сучья.
+    deadtree: finish(
+      [
+        cyl(0.07, 0.75, 0x5e5346, 0, 0, 0, 5, 0.035),
+        place(new CylinderGeometry(0.015, 0.03, 0.4, 4), 0x5e5346, 0.13, 0.55, 0, 0, 0, -0.9),
+        place(new CylinderGeometry(0.012, 0.025, 0.32, 4), 0x665a4c, -0.1, 0.45, 0.04, 0, 0, 0.95),
+        place(new CylinderGeometry(0.012, 0.022, 0.28, 4), 0x5e5346, 0, 0.66, -0.1, 0, 0.85, 0),
+        place(new IcosahedronGeometry(0.06, 0), 0x6f7a45, 0.24, 0.7, 0),
+      ],
+      true,
+      0.4,
+    ),
+    // Рыбацкая лодка с парусом: корпус вдоль x.
+    boat: finish(
+      [
+        box(0.9, 0.16, 0.32, 0x6b4423, 0, -0.04, 0),
+        box(0.8, 0.04, 0.24, 0x9a6a3a, 0, 0.1, 0),
+        box(0.22, 0.12, 0.22, 0x6b4423, 0.5, -0.02, 0, Math.PI / 4),
+        cyl(0.025, 0.95, 0x5b3a1f, 0, 0.1, 0, 4),
+        box(0.02, 0.6, 0.5, 0xf3efe6, 0, 0.32, 0).rotateY(Math.PI / 2),
+        box(0.3, 0.02, 0.02, 0xc8443a, 0.12, 1.02, 0),
+      ],
+      true,
+      0.2,
+    ),
+    // Нива: пашня с рядами колосьев.
+    field: finish(
+      [
+        box(1.7, 0.03, 1.15, 0x8a6a3e, 0, 0, 0),
+        ...[-0.42, -0.21, 0, 0.21, 0.42].map((z, i) =>
+          box(1.55, 0.07, 0.12, i % 2 ? 0xd9bd57 : 0xe5c862, 0, 0.03, z),
+        ),
+      ],
+      false,
+    ),
+    hay: finish(
+      [cyl(0.2, 0.2, 0xd9b95a, 0, 0, 0, 7, 0.19), cone(0.21, 0.2, 0xcfae4e, 0, 0.2, 0, 7)],
+      true,
+      0.2,
+    ),
+    mill: finish(
+      [
+        cyl(0.36, 1.05, 0xe8dcc0, 0, 0, 0, 8, 0.27),
+        box(0.18, 0.28, 0.04, 0x4a2e18, 0, 0, 0.33),
+        cone(0.33, 0.42, 0x8d3a20, 0, 1.05, 0, 8),
+        place(new CylinderGeometry(0.05, 0.05, 0.14, 5), 0x5b3a1f, 0, 1.02, 0.33, 0, Math.PI / 2),
+        sail(0.4, 1.02, 0.4),
+        sail(0.4 + Math.PI / 2, 1.02, 0.4),
+        sail(0.4 + Math.PI, 1.02, 0.4),
+        sail(0.4 + (Math.PI * 3) / 2, 1.02, 0.4),
+      ],
+      true,
+      0.5,
+    ),
   };
 }
 
@@ -363,57 +596,131 @@ const DECOR_COUNTS: Record<DecorKind, number> = {
   rock: 55,
   bush: 130,
   flower: 260,
-  tuft: 650,
+  tuft: 450,
   pebble: 170,
   mushroom: 60,
   stump: 25,
   reeds: 80,
   peak: 16,
+  cliff: 34,
+  deadtree: 50,
+  boat: 9,
+  field: 26,
+  hay: 40,
+  mill: 3,
 };
 
 /** Запас инстансов: локация может умножить декор вида до этого множителя. */
-const DECOR_MAX = 2.5;
+const DECOR_MAX = 4;
 
-const decorWeight = (look: Look, kind: DecorKind) => look.decor[kind] ?? (kind === 'peak' ? 0 : 1);
+/** Виды, которых по умолчанию нет — их включает только своя локация. */
+const OPTIONAL = new Set<DecorKind>(['peak', 'cliff', 'deadtree', 'boat', 'field', 'hay', 'mill']);
+const decorWeight = (look: Look, kind: DecorKind) => look.decor[kind] ?? (OPTIONAL.has(kind) ? 0 : 1);
 
 /** Мелочь, которую можно класть и внутри города — между участками. */
 const SMALL = new Set<DecorKind>(['flower', 'tuft', 'pebble', 'mushroom']);
+const TREES = new Set<DecorKind>(['pine', 'oak', 'deadtree']);
+/** Крупное и плоское: требует простора от дорог и воды. */
+const WIDE: Partial<Record<DecorKind, number>> = { field: 1.2, mill: 0.8, cliff: 1.1, hay: 0.35 };
 
-function scatterDecor(l: Layout, seed: number, look: Look): Decor[] {
+/** Камера смотрит с +x+z: высокие горы с этой стороны закрыли бы город. */
+const CAMERA_SIDE = Math.PI / 4;
+
+function coastLine(sea: Sea): Pt[] {
+  const pts: Pt[] = [];
+  for (let t = -60; t <= 60; t += 0.8) {
+    const k = sea.d + coastWobble(t);
+    pts.push([sea.ux * k - sea.uz * t, sea.uz * k + sea.ux * t]);
+  }
+  return pts;
+}
+
+function makePonds(l: Layout, seed: number, count: number): Pond[] {
+  const rand = decorRand(seed);
+  const out: Pond[] = [];
+  for (let tries = 0; out.length < count && tries < 3000; tries++) {
+    const a = rand() * Math.PI * 2;
+    const d = 4 + rand() * 15;
+    const r = 0.55 + rand() * 0.9;
+    const x = Math.cos(a) * d;
+    const z = Math.sin(a) * d;
+    if (l.roads.some((rd) => distToLine(x, z, rd) < ROAD_HALF + r + 0.25)) continue;
+    if (distToLine(x, z, l.river) < RIVER_HALF + r + 0.6) continue;
+    if (l.plots.some((p) => Math.hypot(p.x - x, p.z - z) < r + 0.8)) continue;
+    if (out.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + r + 0.5)) continue;
+    out.push({ x, z, r });
+  }
+  return out;
+}
+
+function scatterDecor(l: Layout, seed: number, look: Look, ponds: Pond[]): Decor[] {
+  const sea = l.sea;
   const rand = decorRand(seed);
   const out: Decor[] = [];
+  const pondGap = (x: number, z: number) => {
+    let m = Infinity;
+    for (const p of ponds) m = Math.min(m, Math.hypot(p.x - x, p.z - z) - p.r);
+    return m;
+  };
   for (const kind of Object.keys(DECOR_COUNTS) as DecorKind[]) {
     const want = Math.round(DECOR_COUNTS[kind] * Math.min(DECOR_MAX, decorWeight(look, kind)));
     if (kind === 'peak') {
-      // Горы — далеко за лесом, на краю видимости.
-      for (let n = 0; n < want; n++) {
+      // Хребет кольцом за лесом, с проходами для дорог; со стороны камеры — дальше.
+      const [r0, r1] = look.peakRing ?? [21, 31];
+      for (let n = 0, tries = 0; n < want && tries < 4000; tries++) {
         const a = rand() * Math.PI * 2;
-        const r = 21 + rand() * 10;
-        out.push({ kind, x: Math.cos(a) * r, z: Math.sin(a) * r, s: 0.8 + rand() * 0.9, r: rand() * 6 });
+        let r = r0 + rand() * (r1 - r0);
+        const front = Math.abs(Math.atan2(Math.sin(a - CAMERA_SIDE), Math.cos(a - CAMERA_SIDE))) < 1.0;
+        if (front) r += 9;
+        const x = Math.cos(a) * r;
+        const z = Math.sin(a) * r;
+        if (l.roads.slice(0, l.radials).some((rd) => distToLine(x, z, rd) < 3)) continue;
+        if (distToLine(x, z, l.river) < RIVER_HALF + 2.5) continue;
+        out.push({ kind, x, z, s: 0.8 + rand() * 0.9, r: rand() * 6 });
+        n++;
       }
       continue;
     }
-    for (let n = 0, tries = 0; n < want && tries < 9000; tries++) {
+    if (kind === 'boat') {
+      for (let n = 0, tries = 0; sea && n < want && tries < 2000; tries++) {
+        const a = rand() * Math.PI * 2;
+        const r = 12 + rand() * 16;
+        const x = Math.cos(a) * r;
+        const z = Math.sin(a) * r;
+        const sd = seaDist(l, x, z);
+        if (sd < 1.2 || sd > 7) continue;
+        out.push({ kind, x, z, s: 0.8 + rand() * 0.4, r: rand() * Math.PI * 2 });
+        n++;
+      }
+      continue;
+    }
+    for (let n = 0, tries = 0; n < want && tries < 12000; tries++) {
       const a = rand() * Math.PI * 2;
       // Деревья гуще к краю карты — «лес», мелочь ближе к городу и в нём самом.
       const small = SMALL.has(kind) || kind === 'bush';
-      const r = (SMALL.has(kind) ? PLAZA_R + 0.4 : small ? 4 : 5.5) + Math.sqrt(rand()) * (small ? 18 : 22);
+      // Приметы локации (поля, скалы, сухостой) — равномерно по радиусу, то есть гуще у города.
+      const r =
+        OPTIONAL.has(kind) || (look.treesNear && TREES.has(kind))
+          ? 5 + rand() * (OPTIONAL.has(kind) ? 13 : 22)
+          : (SMALL.has(kind) ? PLAZA_R + 0.4 : small ? 4 : 5.5) + Math.sqrt(rand()) * (small ? 18 : 22);
       const x = Math.cos(a) * r;
       const z = Math.sin(a) * r;
-      const clear = kind === 'pine' || kind === 'oak' ? 0.75 : SMALL.has(kind) ? 0.12 : 0.5;
+      const clear = WIDE[kind] ?? (TREES.has(kind) ? 0.75 : SMALL.has(kind) ? 0.12 : 0.5);
       if (l.roads.some((rd) => distToLine(x, z, rd) < ROAD_HALF + clear)) continue;
       const river = distToLine(x, z, l.river);
-      // Камыш — только по берегам, остальное — в стороне от воды.
-      if (
-        kind === 'reeds'
-          ? river < RIVER_HALF + 0.3 || river > RIVER_HALF + 0.75
-          : river < RIVER_HALF + clear + 0.3
-      )
-        continue;
+      const gap = pondGap(x, z);
+      if (sea && seaDist(l, x, z) > -0.9 - clear) continue;
+      // Камыш — только по берегам реки и бочагов, остальное — в стороне от воды.
+      if (kind === 'reeds') {
+        const bank = (river > RIVER_HALF + 0.3 && river < RIVER_HALF + 0.75) || (gap > 0.05 && gap < 0.4);
+        if (!bank) continue;
+      } else if (river < RIVER_HALF + clear + 0.3 || gap < clear + 0.15) continue;
       // Под будущими зданиями ничего не растёт.
       if (SMALL.has(kind) && l.plots.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < 0.36)) continue;
-      const s =
+      let s =
         kind === 'tuft' ? 1.3 + rand() * 0.7 : SMALL.has(kind) ? 0.9 + rand() * 0.5 : 0.75 + rand() * 0.6;
+      if (kind === 'pine' || kind === 'oak') s *= look.treeScale ?? 1;
+      if (kind === 'field' || kind === 'mill') s = 0.9 + rand() * 0.25;
       out.push({ kind, x, z, s, r: rand() * Math.PI * 2 });
       n++;
     }
@@ -442,6 +749,8 @@ export class World {
   private readonly water: Mesh;
   private readonly wall: Mesh;
   private readonly bridges: Mesh;
+  private readonly landmark: Mesh;
+  private ponds: Pond[] = [];
   private readonly decor = new Map<string, InstancedMesh>();
   private decorList: Decor[] = [];
   private readonly m = new Matrix4();
@@ -465,13 +774,15 @@ export class World {
     this.wall.castShadow = this.wall.receiveShadow = true;
     this.bridges = new Mesh(new BufferGeometry(), mat);
     this.bridges.castShadow = this.bridges.receiveShadow = true;
-    this.group.add(this.ground, this.roads, this.plaza, this.water, this.wall, this.bridges);
+    this.landmark = new Mesh(new BufferGeometry(), mat);
+    this.landmark.castShadow = this.landmark.receiveShadow = true;
+    this.group.add(this.ground, this.roads, this.plaza, this.water, this.wall, this.bridges, this.landmark);
     // Тени только у декора в пределах карты теней (±15): дальний лес их всё равно не даёт.
     const geos = decorGeometries();
     for (const kind of Object.keys(geos) as DecorKind[])
       for (const far of [false, true]) {
         const im = new InstancedMesh(geos[kind], mat, Math.ceil(DECOR_COUNTS[kind] * DECOR_MAX));
-        im.castShadow = !far && (kind === 'pine' || kind === 'oak' || kind === 'rock');
+        im.castShadow = !far && (TREES.has(kind) || kind === 'rock' || kind === 'cliff' || kind === 'mill');
         im.receiveShadow = !far;
         im.frustumCulled = false;
         im.count = 0;
@@ -504,11 +815,23 @@ export class World {
     const [base, dark, light] = this.look.grass.map((x) => new Color(x));
     const c = new Color();
     const rand = decorRand(4242);
+    const patch = this.look.patch && new Color(this.look.patch[0]);
+    const share = this.look.patch?.[1] ?? 0;
     for (let tri = 0; tri < p.count / 3; tri++) {
-      const x = p.getX(tri * 3);
-      const z = p.getZ(tri * 3);
+      const x = (p.getX(tri * 3) + p.getX(tri * 3 + 1) + p.getX(tri * 3 + 2)) / 3;
+      const z = (p.getZ(tri * 3) + p.getZ(tri * 3 + 1) + p.getZ(tri * 3 + 2)) / 3;
       const n = Math.sin(x * 0.21) * Math.cos(z * 0.17) + Math.sin((x + z) * 0.09) * 0.6;
       c.copy(base).lerp(n > 0 ? light : dark, Math.min(1, Math.abs(n) * 0.5) + rand() * 0.12);
+      if (patch) {
+        // Пятна камня/снега/мха: свой «шум», чтобы не совпадали с тоном луга.
+        const v =
+          0.5 +
+          0.5 *
+            (0.65 * Math.sin(x * 0.31 + 1.3) * Math.cos(z * 0.27 - 0.7) +
+              0.35 * Math.sin((x - z) * 0.13 + 2));
+        const k = Math.min(1, Math.max(0, (v - (1 - share)) * 6));
+        if (k > 0) c.lerp(patch, k * (0.75 + rand() * 0.2));
+      }
       for (let k = 0; k < 3; k++) col.set([c.r, c.g, c.b], (tri * 3 + k) * 3);
     }
     g.setAttribute('color', new Float32BufferAttribute(col, 3));
@@ -525,7 +848,8 @@ export class World {
       this.location = location;
       this.layout = getLayout(location);
       this.look = lookOf(location);
-      this.decorList = scatterDecor(this.layout, 777 + location * 31, this.look);
+      this.ponds = this.look.ponds ? makePonds(this.layout, 91 + location * 13, this.look.ponds) : [];
+      this.decorList = scatterDecor(this.layout, 777 + location * 31, this.look, this.ponds);
       this.ground.geometry.dispose();
       this.ground.geometry = this.groundGeometry();
       this.water.geometry.dispose();
@@ -586,16 +910,23 @@ export class World {
         0,
       ),
     ];
-    // Колодец и фонари по краю площади.
+    // Достопримечательность локации — на месте колодца, лицом к ратуше.
     const [wx, wz] = this.well;
-    parts.push(cyl(0.2, 0.18, 0x9a9286, wx, 0, wz, 8), cyl(0.15, 0.02, 0x3b6f9a, wx, 0.17, wz, 8));
     parts.push(
-      box(0.03, 0.35, 0.03, 0x5b3a1f, wx - 0.16, 0.18, wz),
-      box(0.03, 0.35, 0.03, 0x5b3a1f, wx + 0.16, 0.18, wz),
+      place(
+        new CircleGeometry(0.5, 12).rotateX(-Math.PI / 2),
+        cobble ? 0xb3aa9a : 0xa98b5c,
+        wx,
+        Y_PLAZA + 0.002,
+        wz,
+      ),
     );
-    parts.push(roof(0.26, 0.16, 0x8d3a20, wx, 0.52, wz));
     this.plaza.geometry.dispose();
     this.plaza.geometry = finish(parts, false);
+    // Общая геометрия из кэша моделей: не освобождаем, только переставляем меш.
+    this.landmark.geometry = landmarkGeometry(this.look.landmark, this.tier);
+    this.landmark.position.set(wx, 0, wz);
+    this.landmark.rotation.y = Math.atan2(-wx, -wz);
 
     // Мосты там, где видимые дороги пересекают реку.
     const br: Part[] = [];
@@ -618,6 +949,37 @@ export class World {
     const lk = this.look;
     ribbon(this.layout.river, RIVER_HALF + 0.35, Y_BANK, 0xcdb98a, lk.bank, pos, col);
     ribbon(this.layout.river, RIVER_HALF, Y_WATER, lk.water[0], lk.water[1], pos, col);
+    const sea = this.layout.sea;
+    if (sea) {
+      // Песчаный пляж вдоль кромки и открытое море до края карты.
+      const coast = coastLine(sea);
+      const { ux, uz } = sea;
+      ribbon(coast, 1.2, Y_BANK + 0.001, 0xe8d6a0, 0xd9c48a, pos, col);
+      const deep = coast.map(([x, z]): Pt => [x + ux * 30, z + uz * 30]);
+      ribbon(deep, 30, Y_WATER + 0.002, 0x1f7fae, lk.water[1], pos, col);
+    }
+    const bank = new Color(lk.bank);
+    const cw = [new Color(lk.water[0]), new Color(lk.water[1])];
+    const rand = decorRand(5150);
+    for (const pd of this.ponds) {
+      // Бочаг — неровный многоугольник: кайма берега и вода чуть выше.
+      const n = 11;
+      const rr = Array.from({ length: n }, () => 0.8 + rand() * 0.35);
+      for (const [y, grow, c0, c1] of [
+        [Y_BANK, 0.35, bank, bank],
+        [Y_WATER, 0, cw[0], cw[1]],
+      ] as const)
+        for (let i = 0; i < n; i++) {
+          const a0 = (i / n) * Math.PI * 2;
+          const a1 = ((i + 1) / n) * Math.PI * 2;
+          const r0 = pd.r * rr[i] + grow;
+          const r1 = pd.r * rr[(i + 1) % n] + grow;
+          // Против часовой сверху: центр, следующий, текущий.
+          pos.push(pd.x, y, pd.z, pd.x + Math.cos(a1) * r1, y, pd.z + Math.sin(a1) * r1);
+          pos.push(pd.x + Math.cos(a0) * r0, y, pd.z + Math.sin(a0) * r0);
+          col.push(c0.r, c0.g, c0.b, c1.r, c1.g, c1.b, c1.r, c1.g, c1.b);
+        }
+    }
     return meshFrom(pos, col);
   }
 
@@ -640,12 +1002,8 @@ export class World {
       const wr = wallRadius(l, r, Math.atan2(d.z, d.x));
       const dist = Math.hypot(d.x, d.z);
       // Внутри стены — только мелочь (и не вплотную к самой стене).
-      if (
-        SMALL.has(d.kind)
-          ? Math.abs(dist - wr) < 0.35
-          : dist < wr + (d.kind === 'pine' || d.kind === 'oak' ? 0.9 : 0.45)
-      )
-        continue;
+      const keep = SMALL.has(d.kind) ? 0 : (WIDE[d.kind] ?? (TREES.has(d.kind) ? 0.45 : 0)) + 0.45;
+      if (SMALL.has(d.kind) ? Math.abs(dist - wr) < 0.35 : dist < wr + keep) continue;
       const key = dist < SHADOW_R ? d.kind : `${d.kind}+`;
       const im = this.decor.get(key)!;
       const i = counts.get(key) ?? 0;
@@ -656,6 +1014,7 @@ export class World {
     }
     for (const [kind, im] of this.decor) {
       im.count = counts.get(kind) ?? 0;
+      im.visible = im.count > 0;
       im.instanceMatrix.needsUpdate = true;
     }
   }

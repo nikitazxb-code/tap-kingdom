@@ -1,3 +1,5 @@
+import type { Landmark } from './models';
+
 /**
  * Вид локации (TZ §4.3): палитра земли и воды, оттенок неба, туман, состав декора.
  * Только косметика — геймплейные модификаторы лежат в data/kingdoms.
@@ -18,6 +20,18 @@ export interface Look {
   snow: number;
   /** Огоньки по ночам круглый год (болота). */
   lights: boolean;
+  /** Пятна на лугу: цвет и доля площади (камень в горах, снег на севере, мох в лесу). */
+  patch?: [color: number, share: number];
+  /** Кольцо гор: радиусы от центра (по умолчанию — далёкий горизонт). */
+  peakRing?: [number, number];
+  /** Масштаб деревьев (вековой лес выше обычного). */
+  treeScale?: number;
+  /** Деревья гуще у самого города, а не только к краю карты. */
+  treesNear?: boolean;
+  /** Число озёрец-бочагов вокруг города. */
+  ponds?: number;
+  /** Что стоит на площади вместо колодца. */
+  landmark: Landmark;
 }
 
 const BASE: Look = {
@@ -31,10 +45,12 @@ const BASE: Look = {
   decor: {},
   snow: 0,
   lights: false,
+  landmark: 'well',
 };
 
 export const LOOKS: Look[] = [
-  BASE,
+  // Зелёные долины: поля, стога и мельницы за стеной.
+  { ...BASE, decor: { field: 1, hay: 1, mill: 1, oak: 1.4, flower: 1.6, pine: 0.4 } },
   // Тёмный лес: густой ельник, туман.
   {
     ...BASE,
@@ -43,7 +59,11 @@ export const LOOKS: Look[] = [
     skyMix: 0.45,
     fogNear: 42,
     fogFar: 70,
-    decor: { pine: 2, oak: 0.4, flower: 0.3, mushroom: 2.5, stump: 2.5, bush: 1.3 },
+    decor: { pine: 2.4, oak: 1, flower: 0.3, mushroom: 2, stump: 2.5, bush: 1.2, rock: 0.5 },
+    patch: [0x3f6a2c, 0.35],
+    treeScale: 1.55,
+    treesNear: true,
+    landmark: 'oak',
   },
   // Горная гряда: камни, снежные пики на горизонте.
   {
@@ -52,7 +72,10 @@ export const LOOKS: Look[] = [
     water: [0x4d9dd0, 0x8fd0ee],
     sky: 0xb9d8f2,
     skyMix: 0.3,
-    decor: { rock: 2.5, pebble: 1.8, oak: 0.4, flower: 0.6, peak: 1 },
+    decor: { rock: 2.8, pebble: 2.5, oak: 0.3, pine: 0.8, flower: 0.6, peak: 3.5, cliff: 1.6 },
+    patch: [0x9a958a, 0.32],
+    peakRing: [12, 24],
+    landmark: 'crystal',
   },
   // Побережье: песчанистая земля, бирюзовая вода, камыш и валуны.
   {
@@ -62,7 +85,8 @@ export const LOOKS: Look[] = [
     water: [0x2fa7c9, 0x6fd6e0],
     sky: 0x9ee0f2,
     skyMix: 0.4,
-    decor: { reeds: 1.6, rock: 1.4, pine: 0.6, bush: 1.3 },
+    decor: { reeds: 1.6, rock: 1.4, pine: 0.5, oak: 0.6, bush: 1.3, boat: 1 },
+    landmark: 'anchor',
   },
   // Болотные края: бурая зелень, мутная вода, грибы и огоньки.
   {
@@ -74,8 +98,11 @@ export const LOOKS: Look[] = [
     skyMix: 0.5,
     fogNear: 41,
     fogFar: 68,
-    decor: { reeds: 2.2, mushroom: 2.5, stump: 2, flower: 0.3, oak: 0.7 },
+    decor: { reeds: 1.5, mushroom: 1.4, stump: 2.2, flower: 0.2, oak: 0.5, pine: 0.6, deadtree: 1.3 },
+    patch: [0x55592e, 0.4],
+    ponds: 24,
     lights: true,
+    landmark: 'cauldron',
   },
   // Северные земли: снег круглый год, ели, пики.
   {
@@ -84,8 +111,12 @@ export const LOOKS: Look[] = [
     water: [0x4b8fc0, 0x9ad0ea],
     sky: 0xcfe0ee,
     skyMix: 0.5,
-    decor: { pine: 1.6, oak: 0.2, flower: 0.2, rock: 1.5, peak: 0.7 },
-    snow: 0.6,
+    decor: { pine: 2.6, oak: 0.1, flower: 0.1, tuft: 0.4, rock: 1.6, peak: 1.6 },
+    patch: [0xe9eef2, 0.45],
+    peakRing: [17, 28],
+    treesNear: true,
+    snow: 0.75,
+    landmark: 'bonfire',
   },
 ];
 

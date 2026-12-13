@@ -47,9 +47,12 @@ describe('layout', () => {
     }
   });
 
-  it('wall goes fence → palisade → stone → castle gradually', () => {
-    expect(wallKind(1, 0)).toBe(0);
-    expect(wallKind(3, 0)).toBe(0);
+  it('wall goes none → fence → palisade → stone → castle gradually', () => {
+    expect(wallKind(1, 0)).toBe(-1);
+    expect(wallKind(1, 0.99)).toBe(-1);
+    expect(wallKind(2, 0)).toBe(0);
+    expect(wallKind(2, 0.99)).toBe(-1);
+    expect(wallKind(3, 0.99)).toBe(0);
     const share = (L: number, kind: number) => {
       const segs = wallSegments(getLayout(0), L);
       return segs.filter((s) => s.kind === kind).length / segs.length;

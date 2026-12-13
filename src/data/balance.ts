@@ -52,7 +52,7 @@ export const TIER_LEVELS = [1, 5, 10, 15] as const;
  * долями сегментов до полного кольца на уровне `full` (TZ §3.3).
  */
 export const WALL_STAGES = [
-  { id: 'fence', start: 1, full: 1 },
+  { id: 'fence', start: 2, full: 3 },
   { id: 'palisade', start: 4, full: 7 },
   { id: 'stone', start: 8, full: 11 },
   { id: 'castle', start: 13, full: 17 },

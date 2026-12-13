@@ -1,6 +1,6 @@
-import { BufferGeometry, CylinderGeometry, IcosahedronGeometry } from 'three';
+import { BoxGeometry, BufferGeometry, CylinderGeometry, IcosahedronGeometry } from 'three';
 import type { BuildingId } from '../data/buildings';
-import { box, cone, cyl, finish, gable, glow, place, roof, type Part } from './kit';
+import { box, cone, cyl, finish, gable, glow, place, roof, xform, type Part } from './kit';
 
 /** Фасад моделей смотрит в +z (на дорогу). «Текстура» эпохи = палитра + форма + детали. */
 
@@ -72,19 +72,10 @@ function flag(parts: Part[], p: Palette, x: number, y: number, z: number, h = 0.
   parts.push(box(0.22, 0.13, 0.015, p.accent, x + 0.11, y + h - 0.16, z));
 }
 
-/** Окно на фасаде (+z) или боку (+x). */
-function win(parts: Part[], p: Palette, t: number, x: number, y: number, z: number, side = false): void {
+/** Окно на фасаде (+z). */
+function win(parts: Part[], p: Palette, t: number, x: number, y: number, z: number): void {
   const W = 0.11;
   const H = 0.13;
-  if (side) {
-    parts.push(box(0.025, H + 0.04, W + 0.04, p.beam, x, y - 0.02, z));
-    parts.push(glow(box(0.03, H, W, p.glass, x + 0.004, y, z)));
-    if (t >= 1) {
-      parts.push(box(0.02, H, 0.05, p.accent, x + 0.01, y, z - W / 2 - 0.04));
-      parts.push(box(0.02, H, 0.05, p.accent, x + 0.01, y, z + W / 2 + 0.04));
-    }
-    return;
-  }
   parts.push(box(W + 0.04, H + 0.04, 0.025, p.beam, x, y - 0.02, z));
   parts.push(glow(box(W, H, 0.03, p.glass, x, y, z + 0.004)));
   parts.push(box(0.012, H, 0.035, p.beam, x, y, z + 0.006));
@@ -95,6 +86,63 @@ function win(parts: Part[], p: Palette, t: number, x: number, y: number, z: numb
     parts.push(box(W + 0.04, 0.035, 0.05, p.beam, x, y - 0.05, z + 0.025));
     parts.push(box(W, 0.03, 0.04, 0xe0607e, x, y - 0.02, z + 0.025));
   }
+}
+
+/**
+ * Окно на любой стене: строим фасадное и поворачиваем (ry: π/2 — +x, −π/2 — −x, π — тыл).
+ * `plain` — без ставен и цветов: для тыла и боков, чтобы не тратить треугольники.
+ */
+function winAt(
+  parts: Part[],
+  p: Palette,
+  t: number,
+  x: number,
+  y: number,
+  z: number,
+  ry: number,
+  plain = false,
+): void {
+  const w: Part[] = [];
+  if (plain) {
+    w.push(glow(box(0.12, 0.14, 0.03, p.glass, 0, y, 0.004)));
+  } else win(w, p, t, 0, y, 0);
+  parts.push(...xform(w, x, z, ry));
+}
+
+/** Окна по бокам и сзади коробки w×d: дом не выглядит глухим ни с какой стороны. */
+function windowsAround(parts: Part[], p: Palette, t: number, w: number, d: number, y: number, off = 0): void {
+  const hx = w / 2 + off + 0.01;
+  const hz = d / 2 + off + 0.01;
+  winAt(parts, p, t, hx, y, 0, Math.PI / 2, true);
+  winAt(parts, p, t, -hx, y, 0, -Math.PI / 2, true);
+  if (w > 0.5) for (const x of [-w * 0.25, w * 0.25]) winAt(parts, p, t, x, y, -hz, Math.PI, true);
+  else winAt(parts, p, t, 0, y, -hz, Math.PI, true);
+}
+
+/** Крыльцо: два столбика и навес над дверью (с II эпохи). */
+function porch(parts: Part[], p: Palette, fz: number, h: number): void {
+  for (const sx of [-1, 1]) parts.push(box(0.03, h, 0.03, p.beam, sx * 0.13, 0.08, fz + 0.2));
+  parts.push(gable(0.36, 0.1, 0.26, p.roof, 0, 0.08 + h, fz + 0.1));
+}
+
+/** Поленница у стены. */
+function woodpile(parts: Part[], x: number, z: number, ry = 0): void {
+  const w: Part[] = [];
+  for (let i = 0; i < 3; i++)
+    for (let j = 0; j < 3 - i; j++)
+      w.push(
+        place(
+          new CylinderGeometry(0.035, 0.035, 0.22, 5),
+          j % 2 ? 0x9a6a3a : 0x8a5a30,
+          0,
+          0.035 + i * 0.06,
+          -0.07 + j * 0.07 + i * 0.035,
+          0,
+          0,
+          Math.PI / 2,
+        ),
+      );
+  parts.push(...xform(w, x, z, ry));
 }
 
 function door(parts: Part[], p: Palette, x: number, z: number, h = 0.26, w = 0.15): void {
@@ -211,14 +259,28 @@ const builders: Record<BuildingId, (p: Palette, t: number) => Part[]> = {
     const parts: Part[] = [];
     const w = 0.6;
     const d = 0.52;
-    const h = body(parts, p, t, w, 0.36 + t * 0.07, d);
-    const fz = d / 2 + (t === 2 ? 0.04 : 0) + 0.01;
+    const h = body(parts, p, t, w, 0.36 + t * 0.05, d);
+    const off = t === 2 ? 0.04 : 0;
+    const fz = d / 2 + off + 0.01;
     win(parts, p, t, -0.19, h * 0.55, fz);
     win(parts, p, t, 0.19, h * 0.55, fz);
-    if (t >= 2) win(parts, p, t, 0, h * 0.82, fz);
-    win(parts, p, t, w / 2 + (t === 2 ? 0.05 : 0.01), h * 0.55, 0, true);
-    gableRoof(parts, p, t, w + (t === 2 ? 0.08 : 0), 0.3 + t * 0.04, d, h);
+    windowsAround(parts, p, t, w, d, h * 0.55, off);
+    gableRoof(parts, p, t, w + off * 2, 0.3 + t * 0.04, d, h);
+    // Слуховое окно в скате крыши с III эпохи.
+    if (t >= 2) {
+      parts.push(box(0.16, 0.14, 0.12, p.upper, 0, h + 0.02, d * 0.22));
+      parts.push(gable(0.2, 0.08, 0.16, p.roof, 0, h + 0.16, d * 0.24));
+      parts.push(glow(box(0.08, 0.08, 0.02, p.glass, 0, h + 0.05, d * 0.22 + 0.06)));
+    }
     chimney(parts, p, 0.16, h + 0.05, -0.12, 0.28 + t * 0.03);
+    if (t >= 1) porch(parts, p, fz, 0.3);
+    else woodpile(parts, w / 2 + 0.1, -0.05, Math.PI / 2);
+    // Скамейка у входа.
+    parts.push(box(0.16, 0.025, 0.06, 0x8a6a45, -0.24, 0.08, fz + 0.1));
+    parts.push(
+      box(0.025, 0.08, 0.05, 0x5b3a1f, -0.31, 0, fz + 0.1),
+      box(0.025, 0.08, 0.05, 0x5b3a1f, -0.17, 0, fz + 0.1),
+    );
     if (t >= 3) flag(parts, p, -0.22, h + 0.2, 0.1);
     return parts;
   },
@@ -240,15 +302,23 @@ const builders: Record<BuildingId, (p: Palette, t: number) => Part[]> = {
     for (const b of barn) parts.push(b.translate(0, 0, -0.22));
     parts.push(box(0.2, 0.2, 0.02, t >= 1 ? 0xa0302a : 0x6b4423, 0, 0.08, -0.03));
     gableRoof(parts, p, t, 0.56, 0.3, 0.36, h, -0.22);
-    // Стог сена.
+    for (const sx of [-1, 1]) winAt(parts, p, t, sx * 0.29, h * 0.55, -0.22, (sx * Math.PI) / 2, true);
+    // Стог сена и пугало в поле.
     parts.push(cone(0.12, 0.2, 0xe3c35a, 0.38, 0, -0.3, 6));
+    parts.push(box(0.025, 0.36, 0.025, 0x6b4a2a, -0.3, 0.03, 0.22));
+    parts.push(box(0.22, 0.025, 0.025, 0x6b4a2a, -0.3, 0.28, 0.22));
+    parts.push(box(0.09, 0.12, 0.05, 0x3f7fbf, -0.3, 0.2, 0.22));
+    parts.push(place(new IcosahedronGeometry(0.045, 0), 0xe3c35a, -0.3, 0.37, 0.22));
+    parts.push(cone(0.07, 0.07, 0x8a5a30, -0.3, 0.39, 0.22, 6));
     if (t >= 2) flag(parts, p, -0.36, h, -0.22);
     return parts;
   },
   sawmill(p, t) {
     const parts: Part[] = [];
     const h = body(parts, p, t, 0.48, 0.36 + t * 0.06, 0.44);
-    win(parts, p, t, 0.245, h * 0.55, 0, true);
+    winAt(parts, p, t, 0.255, h * 0.55, 0, Math.PI / 2);
+    winAt(parts, p, t, 0, h * 0.55, -0.235, Math.PI, true);
+    win(parts, p, t, 0.15, h * 0.55, 0.235);
     gableRoof(parts, p, t, 0.48, 0.28, 0.44, h);
     // Штабель брёвен.
     for (let i = 0; i < 3; i++)
@@ -268,7 +338,16 @@ const builders: Record<BuildingId, (p: Palette, t: number) => Part[]> = {
     const wheel = new CylinderGeometry(0.2, 0.2, 0.05, 10);
     parts.push(place(wheel, t >= 2 ? 0x9a9a9a : 0x6b4423, -0.3, 0.25, 0.05, 0, 0, Math.PI / 2));
     parts.push(box(0.06, 0.06, 0.06, 0x3a3a3a, -0.33, 0.22, 0.05));
+    // Козлы с бревном и дисковой пилой перед входом.
     parts.push(box(0.3, 0.04, 0.12, 0x8a6a45, 0.05, 0, 0.36));
+    parts.push(
+      box(0.04, 0.14, 0.04, 0x5b3a1f, -0.22, 0, 0.36),
+      box(0.04, 0.14, 0.04, 0x5b3a1f, -0.02, 0, 0.36),
+    );
+    parts.push(
+      place(new CylinderGeometry(0.045, 0.045, 0.32, 6), 0x9a6a3a, -0.12, 0.18, 0.36, 0, 0, Math.PI / 2),
+    );
+    parts.push(place(new CylinderGeometry(0.08, 0.08, 0.01, 10), 0xb8b8b8, 0.14, 0.12, 0.36, 0, Math.PI / 2));
     if (t >= 3) flag(parts, p, 0.15, h + 0.2, 0);
     return parts;
   },
@@ -322,6 +401,11 @@ const builders: Record<BuildingId, (p: Palette, t: number) => Part[]> = {
     const parts: Part[] = [];
     const h = body(parts, p, Math.max(1, t), 0.6, 0.4 + t * 0.05, 0.48);
     win(parts, p, t, 0.2, h * 0.55, 0.255);
+    windowsAround(parts, p, t, 0.6, 0.48, h * 0.55);
+    // Навес над наковальней: столбы и односкатная крыша.
+    for (const x of [0.2, 0.44]) parts.push(box(0.035, 0.42, 0.035, p.beam, x, 0, 0.46));
+    parts.push(place(new BoxGeometry(0.34, 0.03, 0.26), p.roof2, 0.32, 0.48, 0.36, 0, 0.35));
+    parts.push(cyl(0.06, 0.1, 0x5a7a9a, 0.44, 0, 0.2, 7)); // бочка для закалки
     parts.push(roof(0.5, 0.3, p.roof, 0, h));
     chimney(parts, p, -0.2, h - 0.1, -0.12, 0.55);
     parts.push(box(0.06, 0.04, 0.06, 0xff7a2a, -0.2, h + 0.47, -0.12));
@@ -343,7 +427,14 @@ const builders: Record<BuildingId, (p: Palette, t: number) => Part[]> = {
       win(parts, p, t, x, h * 0.76, fz);
     }
     win(parts, p, t, 0, h * 0.76, fz);
-    gableRoof(parts, p, t, w + (t === 2 ? 0.08 : 0), 0.34, d, h);
+    const off = t === 2 ? 0.04 : 0;
+    windowsAround(parts, p, t, w, d, h * 0.62, off);
+    gableRoof(parts, p, t, w + off * 2, 0.34, d, h);
+    // Стол с лавками у входа.
+    parts.push(box(0.2, 0.025, 0.12, 0x8a6a45, 0.2, 0.13, fz + 0.2));
+    parts.push(box(0.03, 0.13, 0.03, 0x5b3a1f, 0.2, 0, fz + 0.2));
+    for (const dz of [-0.1, 0.1]) parts.push(box(0.2, 0.02, 0.05, 0x7a5a36, 0.2, 0.08, fz + 0.2 + dz));
+    parts.push(cyl(0.025, 0.05, 0xe8dcc0, 0.16, 0.155, fz + 0.2, 6));
     chimney(parts, p, -0.24, h + 0.05, -0.12, 0.3);
     // Вывеска с кружкой.
     parts.push(box(0.03, 0.03, 0.2, p.beam, 0.42, h * 0.62, 0.3));
@@ -356,7 +447,12 @@ const builders: Record<BuildingId, (p: Palette, t: number) => Part[]> = {
   chapel(p, t) {
     const parts: Part[] = [];
     const h = body(parts, p, Math.max(1, t), 0.48, 0.55 + t * 0.06, 0.7, false);
-    for (const z of [-0.18, 0.1]) win(parts, p, 1, 0.245, h * 0.55, z, true);
+    for (const z of [-0.18, 0.1])
+      for (const sx of [-1, 1]) winAt(parts, p, 1, sx * 0.255, h * 0.55, z, (sx * Math.PI) / 2, sx < 0);
+    // Круглое окно-роза на тыльном фронтоне.
+    parts.push(
+      glow(place(new CylinderGeometry(0.07, 0.07, 0.03, 8), 0x8a5fc0, 0, h * 0.7, -0.36, 0, Math.PI / 2)),
+    );
     gableRoof(parts, p, t, 0.48, 0.3, 0.7, h);
     // Колокольня над входом.
     parts.push(box(0.26, 0.5, 0.26, t >= 3 ? p.wall : p.base, 0, h - 0.1, 0.22));
@@ -381,6 +477,24 @@ const builders: Record<BuildingId, (p: Palette, t: number) => Part[]> = {
     parts.push(roof(0.3, 0.42, p.roof, 0, h + 0.17, 0, 8));
     parts.push(box(0.13, 0.22, 0.02, DOOR, 0, 0, 0.3));
     win(parts, p, 0, 0, h * 0.62, 0.255);
+    // Бойницы по кругу.
+    for (let i = 1; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      parts.push(
+        glow(
+          box(
+            0.035,
+            0.12,
+            0.02,
+            0x2a2420,
+            Math.sin(a) * 0.262,
+            h * 0.5 + (i % 2) * 0.18,
+            Math.cos(a) * 0.262,
+            a,
+          ),
+        ),
+      );
+    }
     flag(parts, p, 0, h + 0.55, 0);
     return parts;
   },
@@ -403,6 +517,8 @@ function hallParts(t: number): Part[] {
     door(parts, p, 0, d / 2 + 0.01, 0.34, 0.24);
     win(parts, p, 0, -0.33, 0.38, d / 2 + 0.01);
     win(parts, p, 0, 0.33, 0.38, d / 2 + 0.01);
+    windowsAround(parts, p, 0, w, d, 0.38);
+    woodpile(parts, -w / 2 - 0.12, 0.1, Math.PI / 2);
     parts.push(box(0.03, 0.5, 0.03, 0x5e3d20, 0.6, 0.1, 0.56));
     parts.push(box(0.2, 0.12, 0.015, 0xc23b3b, 0.7, 0.44, 0.56));
     return parts;
@@ -422,7 +538,10 @@ function hallParts(t: number): Part[] {
   for (const i of [-1, 1]) {
     win(parts, p, t, i * w * 0.3, 0.5, d / 2 + 0.01);
     win(parts, p, t, i * w * 0.3, top * 0.78, d / 2 + 0.01);
+    for (const z of [-d * 0.2, d * 0.2])
+      winAt(parts, p, t, i * (w / 2 + 0.01), 0.5, z, (i * Math.PI) / 2, true);
   }
+  winAt(parts, p, t, 0, 0.5, -d / 2 - 0.01, Math.PI, true);
   // Часы/герб над входом.
   const cy = top * 0.62 + 0.08;
   parts.push(place(new CylinderGeometry(0.11, 0.11, 0.03, 10), p.beam, 0, cy, d / 2 + 0.015, 0, Math.PI / 2));
@@ -463,6 +582,223 @@ function hallParts(t: number): Part[] {
 }
 
 const cache = new Map<string, BufferGeometry>();
+
+// --- Достопримечательность площади: своя у каждой локации, стоит на месте колодца ---
+
+export type Landmark = 'well' | 'oak' | 'crystal' | 'anchor' | 'cauldron' | 'bonfire';
+
+/** Кольцо камней (основание колодца, очага, котла). */
+function stoneRing(parts: Part[], r: number, n: number, h: number, c: number): void {
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    parts.push(
+      place(
+        new IcosahedronGeometry(h, 0).scale(1.2, 0.8, 1),
+        i % 2 ? c : 0x8f887d,
+        Math.cos(a) * r,
+        h * 0.6,
+        Math.sin(a) * r,
+        -a,
+      ),
+    );
+  }
+}
+
+const landmarkBuilders: Record<Landmark, (t: number) => Part[]> = {
+  // Долина: колодец с воротом и ведром; с II эпохи — каменный.
+  well(t) {
+    const parts: Part[] = [];
+    const stone = t >= 1;
+    parts.push(cyl(0.32, 0.04, 0x9e958a, 0, 0, 0, 10));
+    parts.push(cyl(0.24, 0.24, stone ? 0xa59d90 : 0x8a6440, 0, 0.02, 0, 10));
+    for (let y = 0.08; y < 0.24; y += 0.07)
+      parts.push(cyl(0.245, 0.015, stone ? 0x8b8478 : 0x6b4423, 0, y, 0, 10));
+    parts.push(cyl(0.27, 0.04, stone ? 0xc2b8a6 : 0x6b4423, 0, 0.26, 0, 10));
+    parts.push(cyl(0.19, 0.01, 0x3b6f9a, 0, 0.24, 0, 10));
+    for (const sx of [-1, 1]) parts.push(box(0.05, 0.5, 0.05, 0x5b3a1f, sx * 0.22, 0.26, 0));
+    // Ворот с верёвкой и ручкой.
+    parts.push(place(new CylinderGeometry(0.035, 0.035, 0.46, 6), 0x7a5230, 0, 0.56, 0, 0, 0, Math.PI / 2));
+    parts.push(box(0.012, 0.2, 0.012, 0xcdb98a, 0, 0.36, 0));
+    parts.push(box(0.03, 0.12, 0.03, 0x5b3a1f, 0.27, 0.5, 0.04));
+    parts.push(cyl(0.05, 0.07, 0x7a4f2a, 0, 0.3, 0, 6, 0.06));
+    parts.push(gable(0.62, 0.22, 0.42, stone ? 0xb9532f : 0xd8b45f, 0, 0.75, 0));
+    parts.push(box(0.04, 0.04, 0.46, 0x8d3a20, 0, 0.95, 0));
+    return parts;
+  },
+  // Лес: вековой дуб с корнями и скамьёй вокруг.
+  oak() {
+    const parts: Part[] = [];
+    parts.push(cyl(0.16, 0.7, 0x6b4423, 0, 0, 0, 7, 0.11));
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 + 0.3;
+      parts.push(box(0.26, 0.07, 0.08, 0x5e3d20, Math.cos(a) * 0.17, 0, Math.sin(a) * 0.17, -a));
+    }
+    parts.push(place(new CylinderGeometry(0.04, 0.06, 0.4, 5), 0x6b4423, 0.16, 0.75, 0, 0, 0, -0.8));
+    parts.push(place(new CylinderGeometry(0.04, 0.06, 0.38, 5), 0x6b4423, -0.14, 0.72, 0.06, 0, 0, 0.8));
+    parts.push(place(new IcosahedronGeometry(0.5, 0), 0x4f9a3a, 0, 1.05, 0));
+    parts.push(place(new IcosahedronGeometry(0.38, 0), 0x5fa244, 0.38, 0.92, 0.12));
+    parts.push(place(new IcosahedronGeometry(0.36, 0), 0x468a34, -0.34, 0.95, -0.1));
+    parts.push(place(new IcosahedronGeometry(0.3, 0), 0x6db24e, 0.05, 1.38, 0.12));
+    // Кольцевая скамья из досок.
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      parts.push(
+        box(0.18, 0.03, 0.08, 0x9a6a3a, Math.cos(a) * 0.36, 0.1, Math.sin(a) * 0.36, Math.PI / 2 - a),
+      );
+      parts.push(box(0.03, 0.1, 0.03, 0x5b3a1f, Math.cos(a) * 0.36, 0, Math.sin(a) * 0.36));
+    }
+    // Фонарик на суку.
+    parts.push(glow(box(0.06, 0.08, 0.06, 0xf2c94c, 0.3, 0.55, 0.04)));
+    return parts;
+  },
+  // Горы: золотая жила — кристалл на скальном постаменте, ночью светится.
+  crystal() {
+    const parts: Part[] = [];
+    parts.push(place(new IcosahedronGeometry(0.36, 0).scale(1, 0.55, 1), 0x8a857c, 0, 0.12, 0));
+    parts.push(place(new IcosahedronGeometry(0.2, 0).scale(1, 0.6, 1), 0x9a958c, 0.28, 0.06, 0.12));
+    const gem = (r: number, h: number, x: number, z: number, tilt: number, c: number) =>
+      glow(
+        place(new IcosahedronGeometry(r, 0).scale(0.6, h, 0.6), c, x, 0.22 + r * h * 0.7, z, tilt, 0, tilt),
+      );
+    parts.push(gem(0.16, 2.6, 0, 0, 0, 0xf2c94c));
+    parts.push(gem(0.1, 2.2, 0.13, 0.06, 0.4, 0xffe08a));
+    parts.push(gem(0.09, 2, -0.12, -0.04, -0.45, 0xe8b33a));
+    parts.push(gem(0.07, 1.8, 0.02, -0.14, 0.3, 0xffe9a8));
+    // Кирка и вагонетка-тачка рядом.
+    parts.push(place(new CylinderGeometry(0.015, 0.015, 0.36, 4), 0x7a5230, -0.32, 0.12, 0.2, 0, 0, 1.2));
+    parts.push(box(0.04, 0.04, 0.18, 0x5a5a5a, -0.47, 0.18, 0.2));
+    parts.push(box(0.18, 0.1, 0.13, 0x5a4a3a, 0.2, 0.03, -0.3));
+    parts.push(box(0.14, 0.04, 0.09, 0xe8c14a, 0.2, 0.12, -0.3));
+    return parts;
+  },
+  // Побережье: якорь на постаменте, бухта каната и бочки.
+  anchor() {
+    const parts: Part[] = [];
+    parts.push(box(0.46, 0.12, 0.46, 0xb3ab9e));
+    parts.push(box(0.36, 0.08, 0.36, 0xc8c0b2, 0, 0.12, 0));
+    const iron = 0x3d4650;
+    parts.push(box(0.07, 0.72, 0.07, iron, 0, 0.2, 0));
+    parts.push(box(0.36, 0.06, 0.06, 0x7a5230, 0, 0.78, 0)); // шток
+    parts.push(place(new CylinderGeometry(0.07, 0.07, 0.025, 8, 1, true), iron, 0, 0.98, 0, 0, Math.PI / 2));
+    // Рога якоря: две дуги из наклонных брусков с лапами.
+    for (const s of [-1, 1]) {
+      parts.push(place(new BoxGeometry(0.06, 0.26, 0.06), iron, s * 0.12, 0.3, 0, 0, 0, s * 1.0));
+      parts.push(place(new BoxGeometry(0.06, 0.16, 0.06), iron, s * 0.23, 0.42, 0, 0, 0, s * 0.2));
+      parts.push(cone(0.06, 0.1, iron, s * 0.25, 0.5, 0, 4));
+    }
+    // Канат бухтой у подножия.
+    parts.push(cyl(0.12, 0.05, 0xcdb98a, 0.3, 0, 0.28, 8));
+    parts.push(cyl(0.08, 0.04, 0xbfa871, 0.3, 0.05, 0.28, 8));
+    parts.push(cyl(0.08, 0.2, 0x7a4f2a, -0.32, 0, 0.26, 8));
+    parts.push(cyl(0.085, 0.02, 0x3a3a3a, -0.32, 0.14, 0.26, 8));
+    parts.push(cyl(0.07, 0.16, 0x7a4f2a, -0.3, 0, -0.3, 8));
+    // Ловушка для крабов / сеть на шесте.
+    parts.push(cyl(0.02, 0.6, 0x5b3a1f, 0.32, 0, -0.28, 4));
+    parts.push(glow(box(0.08, 0.1, 0.08, 0xf2c94c, 0.32, 0.6, -0.28)));
+    return parts;
+  },
+  // Болото: котёл знахарки на треноге над тлеющими углями.
+  cauldron() {
+    const parts: Part[] = [];
+    stoneRing(parts, 0.27, 7, 0.07, 0x6f6a60);
+    parts.push(glow(cyl(0.16, 0.03, 0xff7a2a, 0, 0.01, 0, 7)));
+    parts.push(box(0.26, 0.04, 0.05, 0x4a3020, 0, 0.02, 0, 0.6));
+    parts.push(box(0.26, 0.04, 0.05, 0x4a3020, 0, 0.04, 0, -0.5));
+    parts.push(cyl(0.2, 0.22, 0x2e2e33, 0, 0.1, 0, 9, 0.17));
+    parts.push(cyl(0.2, 0.03, 0x3a3a40, 0, 0.32, 0, 9));
+    parts.push(glow(cyl(0.16, 0.01, 0x7bd14a, 0, 0.33, 0, 9)));
+    // Пузыри зелья.
+    parts.push(glow(place(new IcosahedronGeometry(0.04, 0), 0xa8f070, 0.05, 0.36, 0.02)));
+    parts.push(glow(place(new IcosahedronGeometry(0.03, 0), 0xa8f070, -0.06, 0.35, -0.04)));
+    // Тренога из жердей.
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2 + 0.5;
+      parts.push(
+        place(
+          new CylinderGeometry(0.018, 0.018, 0.85, 4),
+          0x5e4a36,
+          Math.cos(a) * 0.2,
+          0.4,
+          Math.sin(a) * 0.2,
+          -a,
+          0,
+          0.45,
+        ),
+      );
+    }
+    parts.push(box(0.01, 0.2, 0.01, 0x3a3a3a, 0, 0.42, 0));
+    // Грибы и склянки вокруг.
+    parts.push(cyl(0.03, 0.08, 0xf1e6cf, 0.36, 0, 0.12, 5), cone(0.07, 0.06, 0xc8443a, 0.36, 0.08, 0.12, 6));
+    parts.push(glow(cyl(0.035, 0.09, 0x8a5fc0, -0.34, 0, 0.16, 6)));
+    parts.push(cyl(0.03, 0.07, 0x4a9a8a, -0.3, 0, -0.2, 6));
+    return parts;
+  },
+  // Север: рунный камень и костёр в кругу валунов.
+  bonfire() {
+    const parts: Part[] = [];
+    stoneRing(parts, 0.24, 7, 0.07, 0x7f7a72);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + 0.4;
+      parts.push(
+        place(
+          new CylinderGeometry(0.03, 0.035, 0.3, 5),
+          0x6b4423,
+          Math.cos(a) * 0.06,
+          0.1,
+          Math.sin(a) * 0.06,
+          -a,
+          0,
+          1.1,
+        ),
+      );
+    }
+    parts.push(glow(cone(0.13, 0.3, 0xff8a2a, 0, 0.04, 0, 5)));
+    parts.push(glow(cone(0.08, 0.22, 0xffd25a, 0.03, 0.08, 0.02, 5)));
+    // Рунный камень за костром: грубый, чуть наклонённый.
+    parts.push(
+      place(
+        new IcosahedronGeometry(0.2, 0).scale(1.05, 2.1, 0.55),
+        0x8a8a86,
+        0,
+        0.36,
+        -0.44,
+        0.15,
+        0.06,
+        0.05,
+      ),
+    );
+    parts.push(place(new IcosahedronGeometry(0.12, 0).scale(1.3, 0.6, 1), 0x7a7a76, 0.2, 0.05, -0.42));
+    for (const [y, w] of [
+      [0.5, 0.1],
+      [0.38, 0.05],
+      [0.26, 0.12],
+    ])
+      parts.push(glow(box(w, 0.025, 0.01, 0x7fd0ff, 0, y, -0.325)));
+    // Шкура-подстилка и вязанка дров.
+    parts.push(box(0.3, 0.015, 0.2, 0xb08a5a, 0.4, 0, 0.12, 0.4));
+    for (let i = 0; i < 3; i++)
+      parts.push(
+        place(
+          new CylinderGeometry(0.035, 0.035, 0.3, 5),
+          0x7a5230,
+          -0.4,
+          0.035 + i * 0.05,
+          0.1 + (i % 2) * 0.06,
+          0.3,
+          0,
+          Math.PI / 2,
+        ),
+      );
+    return parts;
+  },
+};
+
+export function landmarkGeometry(kind: Landmark, tier: number): BufferGeometry {
+  const key = `lm:${kind}:${kind === 'well' ? Math.min(1, tier) : 0}`;
+  let g = cache.get(key);
+  if (!g) cache.set(key, (g = finish(landmarkBuilders[kind](tier), true, 0.35)));
+  return g;
+}
 
 export function buildingGeometry(type: BuildingId | 'hall', tier: number): BufferGeometry {
   const key = `${type}:${tier}`;

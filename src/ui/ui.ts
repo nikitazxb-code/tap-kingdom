@@ -498,7 +498,7 @@ export class UI {
     const [ga, gb] = [plotCapacity(k.location, level), plotCapacity(k.location, next)];
     if (gb > ga) h('li', '', t('card.landGrow', { a: ga, b: gb }), list);
     const stage = WALL_STAGES.findIndex((w) => w.start === next);
-    if (stage > 0) h('li', '', t('card.wall', { name: t(`wall.${WALL_STAGES[stage].id}`) }), list);
+    if (stage >= 0) h('li', '', t('card.wall', { name: t(`wall.${WALL_STAGES[stage].id}`) }), list);
     const capNow = maxBuildingLevel(k);
     const capNext = maxBuildingLevel({ ...k, hallLevel: next });
     if (capNext > capNow) h('li', '', t('card.levelCap', { a: capNow, b: capNext }), list);

@@ -14,13 +14,15 @@ export interface LocationDef {
   eventRate?: number;
   /** Насколько ослаблены зимние дебаффы: 0.5 — вдвое мягче. */
   winterSoft?: number;
+  /** Море: расстояние от площади до берега; участки за кромкой отпадают. */
+  sea?: number;
 }
 
 export const LOCATIONS: LocationDef[] = [
   { id: 'valley' },
   { id: 'forest', res: 1.25, gold: 0.9 },
   { id: 'mountains', prod: { mine: 2, farm: 0.7 } },
-  { id: 'coast', market: 1.5, res: 0.9 },
+  { id: 'coast', market: 1.5, res: 0.9, sea: 9.5 },
   { id: 'swamp', eventRate: 1.6, prod: { tavern: 1.25 } },
   { id: 'north', winterSoft: 0.5, prod: { forge: 1.25 } },
 ];

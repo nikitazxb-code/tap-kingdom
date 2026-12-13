@@ -15,7 +15,7 @@ import { getLayout, wallKind } from './core/layout';
 import { WALL_STAGES } from './data/balance';
 import { addGold, doTap, getModifiers, tick } from './core/economy';
 import { claimEncounter, stepEncounters, tapResident } from './core/encounters';
-import { foundKingdom, switchKingdom } from './core/kingdoms';
+import { foundKingdom, nextLocation, switchKingdom } from './core/kingdoms';
 import { addDouble, advanceTutorial, checkAchievements, claimDaily, claimGift, localDay } from './core/meta';
 import { TUTORIAL } from './data/meta';
 import { LOCATIONS } from './data/kingdoms';
@@ -24,7 +24,7 @@ import { FixedStep } from './core/loop';
 import { SEASON_SEC, seasonAt, seasonIndex } from './core/seasons';
 import { TIME } from './data/time';
 import { applyOffline, computeOffline, type OfflineGain } from './core/offline';
-import { activeKingdom, createState, type GameState } from './core/state';
+import { activeKingdom, createKingdom, createState, type GameState } from './core/state';
 import { BALANCE } from './data/balance';
 import type { BuildingId } from './data/buildings';
 import { detectLang, fmt, setLang, t } from './i18n/i18n';
@@ -156,7 +156,7 @@ async function boot(): Promise<void> {
       if (grew) ui.toast(t('toast.landGrew'));
       if (r.tierUp) void maybeInterstitial();
       const stage = WALL_STAGES.findIndex((w) => w.start === k.hallLevel);
-      if (stage > 0) ui.toast(t('toast.wallStage', { name: t(`wall.${WALL_STAGES[stage].id}`) }));
+      if (stage >= 0) ui.toast(t('toast.wallStage', { name: t(`wall.${WALL_STAGES[stage].id}`) }));
       else if (wallKind(k.hallLevel, 0.99) !== wallKind(k.hallLevel - 1, 0.99)) ui.toast(t('toast.wallDone'));
       ui.cardChanged();
       save();
@@ -431,6 +431,13 @@ async function boot(): Promise<void> {
       // Перемотка часов мира: n — полсуток, m — сезон.
       if (e.key === 'n') state.clock += TIME.daySec / 2;
       if (e.key === 'm') state.clock += SEASON_SEC;
+      // k — основать все оставшиеся локации разом, чтобы осмотреть их без прохождения.
+      if (e.key === 'k') {
+        for (let loc = nextLocation(state); loc !== null; loc = nextLocation(state))
+          state.kingdoms.push(createKingdom(loc, 1e6));
+        save();
+        ui.toast(t('toast.founded', { name: t(`loc.${LOCATIONS[state.kingdoms.length - 1].id}.name`) }));
+      }
     });
     Object.assign(window, { game: { state, scene, ui, audio, offer: offerOffline } });
   }

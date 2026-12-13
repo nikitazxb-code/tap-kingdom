@@ -1,4 +1,5 @@
 import { BALANCE as B, WALL_STAGES } from '../data/balance';
+import { LOCATIONS } from '../data/kingdoms';
 
 /**
  * Раскладка города: извилистые дороги от площади, река, участки вдоль дорог.
@@ -22,6 +23,43 @@ export interface Layout {
   river: Pt[];
   plots: Plot[];
   wobble: [number, number, number, number]; // форма стены
+  /** Море с одной стороны (побережье): направление от центра и расстояние до берега. */
+  sea: Sea | null;
+}
+
+export interface Sea {
+  ux: number;
+  uz: number;
+  d: number;
+}
+
+/** Море лежит в глубине кадра (камера смотрит с +x+z) — видно из-за города, а не перед ним. */
+const SEA_ANGLE = (Math.PI * 5) / 4 + 0.35;
+
+/** Волнистость берега по координате вдоль него. */
+export function coastWobble(along: number): number {
+  return 0.9 * Math.sin(along * 0.33 + 1.1) + 0.45 * Math.sin(along * 0.8 + 0.3);
+}
+
+/** Знаковое расстояние до кромки моря: > 0 — вода. Без моря — всегда суша. */
+export function seaDist(l: Layout, x: number, z: number): number {
+  const s = l.sea;
+  if (!s) return -Infinity;
+  return x * s.ux + z * s.uz - s.d - coastWobble(-x * s.uz + z * s.ux);
+}
+
+/** Режет полилинию по берегу: суша остаётся кусками. */
+function clipToLand(line: Pt[], wet: (p: Pt) => boolean): Pt[][] {
+  const out: Pt[][] = [];
+  let cur: Pt[] = [];
+  for (const p of line) {
+    if (wet(p)) {
+      if (cur.length > 1) out.push(cur);
+      cur = [];
+    } else cur.push(p);
+  }
+  if (cur.length > 1) out.push(cur);
+  return out;
 }
 
 export const PLAZA_R = 2.2;
@@ -80,6 +118,9 @@ function arc(r: number, a0: number, a1: number, rnd: () => number, wob: number):
 
 function generate(location: number): Layout {
   const rnd = rand(1013 + location * 7919);
+  const seaD = LOCATIONS[location]?.sea;
+  const sea: Sea | null = seaD ? { ux: Math.cos(SEA_ANGLE), uz: Math.sin(SEA_ANGLE), d: seaD } : null;
+  const wet = (m: number) => (p: Pt) => sea !== null && seaDist({ sea } as Layout, p[0], p[1]) > m;
   const roads: Pt[][] = [];
   const radials = 4;
   const base = rnd() * Math.PI * 2;
@@ -108,6 +149,14 @@ function generate(location: number): Layout {
       while (a1 <= a0) a1 += Math.PI * 2;
       roads.push(arc(ring, a0, a1, rnd, 0.35));
     }
+  }
+
+  if (sea) {
+    // Лучи обрываются у воды (их число не меняется), дуги — делятся на куски суши.
+    const radialRoads = roads.slice(0, radials).map((rd) => clipToLand(rd, wet(-0.4))[0] ?? rd.slice(0, 2));
+    const rings = roads.slice(radials).flatMap((rd) => clipToLand(rd, wet(-0.4)));
+    roads.length = 0;
+    roads.push(...radialRoads, ...rings);
   }
 
   // Река течёт мимо центра по дуге, ближайшая точка — за стартовыми землями.
@@ -155,12 +204,13 @@ function generate(location: number): Layout {
   for (const c of cands) {
     if (c.d < PLAZA_R + 0.85) continue;
     if (distToLine(c.x, c.z, river) < RIVER_HALF + 0.75) continue;
+    if (wet(-1.3)([c.x, c.z])) continue;
     if (roads.some((r) => distToLine(c.x, c.z, r) < clear)) continue;
     if (plots.some((p) => (p.x - c.x) ** 2 + (p.z - c.z) ** 2 < PLOT_GAP * PLOT_GAP)) continue;
     plots.push(c);
   }
   const wobble: Layout['wobble'] = [rnd() * 6, rnd() * 6, 0.04 + rnd() * 0.03, 0.02 + rnd() * 0.02];
-  return { roads, radials, river, plots, wobble };
+  return { roads, radials, river, plots, wobble, sea };
 }
 
 const cache = new Map<number, Layout>();
@@ -194,7 +244,7 @@ export function plotCapacity(location: number, hallLevel: number): number {
 export interface WallSeg {
   a: Pt;
   b: Pt;
-  kind: number; // индекс в WALL_STAGES
+  kind: number; // индекс в WALL_STAGES, −1 — не построено
   gate: boolean; // в разрыве стоят ворота (дорога)
   water: boolean; // над рекой — пропуск
 }
@@ -222,7 +272,8 @@ export function wallSegments(l: Layout, hallLevel: number): WallSeg[] {
     const gate = l.roads
       .slice(0, l.radials)
       .some((rd) => [a, b, [mx, mz] as Pt].some(([x, z]) => distToLine(x, z, rd) < ROAD_HALF + 0.12));
-    const water = distToLine(mx, mz, l.river) < RIVER_HALF + 0.3;
+    // Над рекой и вдоль моря стены нет: вода сама граница.
+    const water = distToLine(mx, mz, l.river) < RIVER_HALF + 0.3 || seaDist(l, mx, mz) > -0.6;
     // Порядок стройки: 0 у главных ворот, 1 — напротив.
     const order = Math.min(i + 0.5, n - i - 0.5) / (n / 2);
     segs.push({ a, b, kind: wallKind(hallLevel, order), gate, water });
@@ -231,8 +282,9 @@ export function wallSegments(l: Layout, hallLevel: number): WallSeg[] {
 }
 
 export function wallKind(hallLevel: number, order: number): number {
-  let kind = 0;
-  for (let s = 1; s < WALL_STAGES.length; s++) {
+  // −1 — стены ещё нет (первый уровень ратуши: голое поселение).
+  let kind = -1;
+  for (let s = 0; s < WALL_STAGES.length; s++) {
     const { start, full } = WALL_STAGES[s];
     if (hallLevel < start) break;
     const done = (hallLevel - start + 1) / (full - start + 1);
