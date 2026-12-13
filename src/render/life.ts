@@ -151,6 +151,7 @@ export class Life {
   private adj: number[][] = [];
   private homes: Home[] = [];
   private homeSrc: readonly { x: number; z: number; rot: number }[] = [];
+  private wellA = 0;
   private dist = new Float64Array(0);
   private prev = new Int32Array(0);
   private done = new Uint8Array(0);
@@ -209,6 +210,7 @@ export class Life {
     const ring: Pt[] = [];
     // Кольцо вокруг ратуши выгибается наружу у колодца, чтобы жители шли мимо, а не сквозь.
     const wa = Math.atan2(well[1], well[0]);
+    this.wellA = wa;
     const wr = Math.hypot(well[0], well[1]);
     const bulge = Math.max(0, wr + 0.7 - plazaR);
     for (let i = 0; i < 48; i++) {
@@ -305,8 +307,12 @@ export class Life {
 
   private rebuildHomes(): void {
     if (!this.nodes.length) return;
-    // Порог ратуши — на кольце площади со стороны камеры.
-    const hall = { x: 0, z: 0, rot: Math.PI / 4 };
+    // Порог ратуши — на кольце площади со стороны камеры; если там колодец — сбоку от него,
+    // иначе путь «порог → центр» идёт прямо сквозь колодец.
+    let a = Math.PI / 4;
+    const da = Math.atan2(Math.sin(a - this.wellA), Math.cos(a - this.wellA));
+    if (Math.abs(da) < 0.8) a = this.wellA + (da < 0 ? -0.8 : 0.8);
+    const hall = { x: 0, z: 0, rot: Math.PI / 2 - a };
     this.homes = [hall, ...this.homeSrc].map((h, i) => {
       const off = i === 0 ? 1.75 : 0.42;
       const dx = h.x + Math.sin(h.rot) * off;
