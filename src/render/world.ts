@@ -27,6 +27,7 @@ import {
   RIVER_HALF,
   ROAD_HALF,
   type Sea,
+  crossingSin,
   coastWobble,
   seaDist,
   townRadius,
@@ -35,6 +36,7 @@ import {
   type WallSeg,
 } from '../core/layout';
 import { box, cone, cyl, finish, glow, place, roof, xform, type Part } from './kit';
+import { patchAtmosphere } from './atmosphere';
 import { lookOf, type Look } from './looks';
 import { landmarkGeometry } from './models';
 
@@ -122,17 +124,29 @@ function segX(a: Pt, b: Pt, c: Pt, d: Pt): Pt | null {
 }
 
 /** Мост: настил вдоль дороги, перила, сваи. `ry` — направление дороги. */
-function bridge(x: number, z: number, ry: number, stone: boolean): Part[] {
+/**
+ * Мост: настил вдоль дороги, перила, опоры. `ry` — направление дороги, `sin` — синус угла
+ * с рекой: при косом пересечении мост длиннее, чтобы доставать до обоих берегов.
+ */
+function bridge(x: number, z: number, ry: number, stone: boolean, sin: number): Part[] {
   const wood = 0x8a6440;
   const c = stone ? 0xb3ab9e : wood;
-  const len = RIVER_HALF * 2 + 0.9;
+  const rail = stone ? 0x9a9286 : 0x6b4a2a;
+  const len = (RIVER_HALF * 2 + 0.5) / Math.max(0.6, sin) + 0.6;
   const parts: Part[] = [box(0.95, 0.07, len, c, 0, 0.02, 0)];
+  // Пологие въезды на концах — настил не «висит» над берегом.
+  for (const sz of [-1, 1])
+    parts.push(box(0.95, 0.04, 0.3, stone ? 0x9a9286 : 0x7a5638, 0, 0, sz * (len / 2 + 0.1)));
+  const posts = Math.max(3, Math.round(len / 0.55));
   for (const sx of [-1, 1]) {
-    parts.push(box(0.05, 0.05, len, stone ? 0x9a9286 : 0x6b4a2a, sx * 0.45, 0.24, 0));
-    for (let zz = -len / 2 + 0.1; zz <= len / 2; zz += len / 4)
-      parts.push(box(0.05, 0.22, 0.05, stone ? 0x9a9286 : 0x6b4a2a, sx * 0.45, 0.04, zz));
+    parts.push(box(0.05, 0.05, len, rail, sx * 0.45, 0.24, 0));
+    for (let i = 0; i <= posts; i++)
+      parts.push(box(0.05, 0.22, 0.05, rail, sx * 0.45, 0.04, -len / 2 + (i * len) / posts));
   }
-  if (!stone) for (const zz of [-0.35, 0.35]) parts.push(cyl(0.05, 0.12, 0x5b3a1f, 0, -0.1, zz, 5));
+  if (stone) for (const zz of [-0.4, 0.4]) parts.push(box(0.9, 0.12, 0.25, 0x8b8478, 0, -0.1, zz));
+  else
+    for (const zz of [-0.4, 0.4])
+      for (const sx of [-0.3, 0.3]) parts.push(cyl(0.05, 0.14, 0x5b3a1f, sx, -0.12, zz, 5));
   return xform(parts, x, z, ry);
 }
 
@@ -359,7 +373,8 @@ function wallGeometry(l: Layout, level: number): BufferGeometry {
     const tx = -c.dz * out;
     const tz = c.dx * out;
     const ry = Math.atan2(-tz, tx);
-    const hw = GATE_W / 2 + (kind >= 2 ? (kind >= 3 ? 0.5 : 0.42) : kind === 1 ? 0.26 : 0);
+    // Стена упирается в середину столба/башни: стык прячется внутри неё.
+    const hw = GATE_W / 2 + (kind >= 2 ? (kind >= 3 ? 0.25 : 0.21) : kind === 1 ? 0.13 : 0);
     const g1: Pt = [c.p[0] - tx * hw, c.p[1] - tz * hw];
     const g2: Pt = [c.p[0] + tx * hw, c.p[1] + tz * hw];
     const d1 = Math.hypot(a[0] - g1[0], a[1] - g1[1]);
@@ -369,7 +384,58 @@ function wallGeometry(l: Layout, level: number): BufferGeometry {
     piece(gb, b, next.kind);
     parts.push(...xform(gateModel(kind), c.p[0], c.p[1], ry));
   }
+  // У воды стена кончается башнями; над рекой каменная стена — водяные ворота с решёткой.
+  for (let i = 0; i < n; i++) {
+    const s = segs[i];
+    const prev = segs[(i + n - 1) % n];
+    if (!s.water || prev.water) continue;
+    let j = i;
+    while (segs[(j + 1) % n].water && j - i < n) j++;
+    const next = segs[(j + 1) % n];
+    const a = s.a;
+    const b = segs[j % n].b;
+    const ry = segFrame({ a, b, kind: 0, gate: false, water: false }).ry;
+    if (prev.kind >= 0 && !prev.gate) parts.push(...xform(endTower(prev.kind), a[0], a[1], ry));
+    if (next.kind >= 0 && !next.gate) parts.push(...xform(endTower(next.kind), b[0], b[1], ry));
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (prev.kind >= 2 && next.kind >= 2 && len < 4.5) {
+      const f = segFrame({ a, b, kind: 0, gate: false, water: false });
+      parts.push(...xform(waterGate(Math.min(prev.kind, next.kind), f.len), f.x, f.z, f.ry));
+    }
+  }
   return parts.length ? finish(parts, true, 0.3) : new BufferGeometry();
+}
+
+/** Башня/столб, которым стена заканчивается у воды. */
+function endTower(kind: number): Part[] {
+  if (kind === 0) return [box(0.1, 0.5, 0.1, 0x6b4a2a), cone(0.08, 0.1, 0xb08a5a, 0, 0.5, 0, 4, Math.PI / 4)];
+  if (kind === 1)
+    return [
+      box(0.3, 1.0, 0.3, STAKE),
+      box(0.36, 0.05, 0.36, 0x6b4a2a, 0, 1.0),
+      roof(0.3, 0.28, 0x8d3a20, 0, 1.05),
+    ];
+  return wallTower(kind);
+}
+
+/** Пролёт стены над рекой: арка, под которой течёт вода, и опущенная наполовину решётка. */
+function waterGate(kind: number, len: number): Part[] {
+  const castle = kind >= 3;
+  const c = castle ? 0xe2dccd : 0xa59d90;
+  const dark = castle ? 0xc9c1ae : 0x8b8478;
+  const h = castle ? 1.0 : 0.75;
+  const th = castle ? 0.34 : 0.28;
+  const p: Part[] = [
+    box(len, h - 0.5, th, c, 0, 0.5, 0),
+    box(len + 0.02, 0.05, th + 0.04, dark, 0, h, 0),
+    box(len, 0.06, th + 0.02, dark, 0, 0.5, 0),
+  ];
+  for (let x = -len / 2 + 0.25; x < len / 2 - 0.1; x += 0.36)
+    p.push(box(0.16, 0.13, 0.08, c, x, h + 0.05, -th / 2));
+  for (let x = -len / 2 + 0.12; x < len / 2; x += 0.16)
+    p.push(box(0.03, 0.34, 0.03, 0x3a3a3a, x, 0.18, -th / 2 + 0.04));
+  p.push(box(len - 0.1, 0.03, 0.03, 0x3a3a3a, 0, 0.3, -th / 2 + 0.04));
+  return p;
 }
 
 // --- Окружение ---
@@ -594,9 +660,9 @@ const DECOR_COUNTS: Record<DecorKind, number> = {
   pine: 190,
   oak: 110,
   rock: 55,
-  bush: 130,
+  bush: 105,
   flower: 260,
-  tuft: 450,
+  tuft: 360,
   pebble: 170,
   mushroom: 60,
   stump: 25,
@@ -622,6 +688,9 @@ const SMALL = new Set<DecorKind>(['flower', 'tuft', 'pebble', 'mushroom']);
 const TREES = new Set<DecorKind>(['pine', 'oak', 'deadtree']);
 /** Крупное и плоское: требует простора от дорог и воды. */
 const WIDE: Partial<Record<DecorKind, number>> = { field: 1.2, mill: 0.8, cliff: 1.1, hay: 0.35 };
+
+/** Пятно, которое занимает крупный декор (в единицах масштаба). */
+const FOOT: Partial<Record<DecorKind, number>> = { field: 1.05, cliff: 1.1, mill: 0.55, hay: 0.3 };
 
 /** Камера смотрит с +x+z: высокие горы с этой стороны закрыли бы город. */
 const CAMERA_SIDE = Math.PI / 4;
@@ -662,7 +731,11 @@ function scatterDecor(l: Layout, seed: number, look: Look, ponds: Pond[]): Decor
     for (const p of ponds) m = Math.min(m, Math.hypot(p.x - x, p.z - z) - p.r);
     return m;
   };
-  for (const kind of Object.keys(DECOR_COUNTS) as DecorKind[]) {
+  // Крупное (поля, мельницы, скалы) ставим первым и бронируем пятно: в поле не вырастет дерево.
+  const taken: { x: number; z: number; r: number }[] = [];
+  const busy = (x: number, z: number, r: number) => taken.some((t) => Math.hypot(t.x - x, t.z - z) < t.r + r);
+  const kinds = (Object.keys(DECOR_COUNTS) as DecorKind[]).sort((a, b) => (FOOT[b] ?? 0) - (FOOT[a] ?? 0));
+  for (const kind of kinds) {
     const want = Math.round(DECOR_COUNTS[kind] * Math.min(DECOR_MAX, decorWeight(look, kind)));
     if (kind === 'peak') {
       // Хребет кольцом за лесом, с проходами для дорог; со стороны камеры — дальше.
@@ -721,6 +794,10 @@ function scatterDecor(l: Layout, seed: number, look: Look, ponds: Pond[]): Decor
         kind === 'tuft' ? 1.3 + rand() * 0.7 : SMALL.has(kind) ? 0.9 + rand() * 0.5 : 0.75 + rand() * 0.6;
       if (kind === 'pine' || kind === 'oak') s *= look.treeScale ?? 1;
       if (kind === 'field' || kind === 'mill') s = 0.9 + rand() * 0.25;
+      const foot = (FOOT[kind] ?? 0) * s;
+      // Мелочь (цветы, травинки) — хоть у самой кромки, деревья и камни — с запасом на крону.
+      if (busy(x, z, foot || (SMALL.has(kind) ? 0 : TREES.has(kind) ? 0.35 * s : 0.2))) continue;
+      if (foot) taken.push({ x, z, r: foot });
       out.push({ kind, x, z, s, r: rand() * Math.PI * 2 });
       n++;
     }
@@ -762,11 +839,16 @@ export class World {
 
   constructor(mat: Material) {
     this.layout = getLayout(0);
-    this.ground = new Mesh(this.groundGeometry(), mat);
+    // Земля и дороги — свои материалы с процедурной фактурой (шейдер атмосферы + шум).
+    const groundMat = new MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    const roadMat = new MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    patchAtmosphere(groundMat, 'ground');
+    patchAtmosphere(roadMat, 'road');
+    this.ground = new Mesh(this.groundGeometry(), groundMat);
     this.ground.receiveShadow = true;
-    this.roads = new Mesh(new BufferGeometry(), mat);
+    this.roads = new Mesh(new BufferGeometry(), roadMat);
     this.roads.receiveShadow = true;
-    this.plaza = new Mesh(new BufferGeometry(), mat);
+    this.plaza = new Mesh(new BufferGeometry(), roadMat);
     this.plaza.receiveShadow = true;
     this.water = new Mesh(new BufferGeometry(), this.waterMat);
     this.water.receiveShadow = true;
@@ -935,9 +1017,11 @@ export class World {
         for (let j = 1; j < l.river.length; j++) {
           const x = segX(rd[i - 1], rd[i], l.river[j - 1], l.river[j]);
           if (!x) continue;
-          const dx = rd[i][0] - rd[i - 1][0];
-          const dz = rd[i][1] - rd[i - 1][1];
-          br.push(...bridge(x[0], x[1], Math.atan2(dx, dz), this.tier >= 2));
+          // Направление берём по соседним точкам: на изгибе дороги мост не перекашивается.
+          const a = rd[Math.max(0, i - 2)];
+          const b = rd[Math.min(rd.length - 1, i + 1)];
+          const sin = crossingSin(a, b, l.river[j - 1], l.river[j]);
+          br.push(...bridge(x[0], x[1], Math.atan2(b[0] - a[0], b[1] - a[1]), this.tier >= 2, sin));
         }
     this.bridges.geometry.dispose();
     this.bridges.geometry = br.length ? finish(br, true, 0.2) : new BufferGeometry();

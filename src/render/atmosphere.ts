@@ -31,7 +31,47 @@ export const ATMO = {
  * Снег на гранях, смотрящих вверх, рыжая листва вместо зелени и свет в окнах ночью —
  * правкой стандартного Lambert-шейдера, без лишних материалов и проходов.
  */
-export function patchAtmosphere(mat: Material): void {
+/** Процедурная фактура вместо текстур: зерно и пятна травы, камешки грунтовки, брусчатка. */
+export type Detail = 'ground' | 'road';
+
+const NOISE = `
+float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float vnoise(vec2 p) {
+  vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), u.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), u.x), u.y);
+}`;
+
+const DETAIL: Record<Detail, string> = {
+  ground: `{
+    vec2 q = vWPos.xz;
+    float n = vnoise(q * 1.3) * 0.5 + vnoise(q * 4.1) * 0.3 + vnoise(q * 11.0) * 0.2;
+    vec3 g = diffuseColor.rgb * (0.8 + 0.36 * n);
+    // Выгоревшие проплешины, тёмные куртины и мелкое «зерно» травинок.
+    g = mix(g, g * vec3(1.14, 1.08, 0.74), smoothstep(0.5, 0.78, vnoise(q * 0.35 + 7.0)) * 0.6);
+    g = mix(g, g * vec3(0.78, 0.86, 0.72), smoothstep(0.62, 0.82, vnoise(q * 2.3 + 3.0)) * 0.7);
+    g *= 0.9 + 0.16 * h21(floor(q * 24.0));
+    diffuseColor.rgb = g;
+  }`,
+  road: `{
+    vec2 q = vWPos.xz;
+    vec3 c = diffuseColor.rgb;
+    float sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+    // Грунтовка: неровный тон и редкие тёмные камешки.
+    float n = vnoise(q * 3.0) * 0.6 + vnoise(q * 9.0) * 0.4;
+    vec3 dirt = c * (0.88 + 0.22 * n);
+    dirt = mix(dirt, dirt * 0.72, step(0.965, h21(floor(q * 16.0))) * 0.8);
+    // Брусчатка (серые тона): ряды камней со сдвигом и тёмные швы.
+    vec2 b = q * vec2(4.0, 6.0);
+    b.x += floor(b.y) * 0.5;
+    vec2 f = fract(b);
+    float edge = min(min(f.x, 1.0 - f.x) * 1.5, min(f.y, 1.0 - f.y));
+    float stone = 0.88 + 0.22 * h21(floor(b));
+    vec3 cob = c * mix(0.7, stone, smoothstep(0.03, 0.1, edge));
+    diffuseColor.rgb = mix(cob, dirt, smoothstep(0.12, 0.2, sat));
+  }`,
+};
+
+export function patchAtmosphere(mat: Material, detail?: Detail): void {
   // Модели без атрибута glow (земля, дороги) читают 0, а не мусор из чужого буфера.
   const m = mat as Material & { defaultAttributeValues?: Record<string, number[]> };
   m.defaultAttributeValues = { ...m.defaultAttributeValues, glow: [0] };
@@ -40,20 +80,22 @@ export function patchAtmosphere(mat: Material): void {
     sh.vertexShader = sh.vertexShader
       .replace(
         '#include <common>',
-        '#include <common>\nattribute float glow;\nvarying float vGlow;\nvarying float vFlick;',
+        '#include <common>\nattribute float glow;\nvarying float vGlow;\nvarying float vFlick;\nvarying vec3 vWPos;',
       )
       .replace(
         '#include <project_vertex>',
-        '#include <project_vertex>\nvGlow = glow;\nvFlick = mvPosition.x * 3.1 + mvPosition.y * 1.7;',
+        '#include <project_vertex>\nvGlow = glow;\nvFlick = mvPosition.x * 3.1 + mvPosition.y * 1.7;\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;',
       );
     sh.fragmentShader = sh.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform float uSnow, uAutumn, uNight, uTime;\nvarying float vGlow;\nvarying float vFlick;',
+        '#include <common>\nuniform float uSnow, uAutumn, uNight, uTime;\nvarying float vGlow;\nvarying float vFlick;\nvarying vec3 vWPos;' +
+          (detail ? NOISE : ''),
       )
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
+        ${detail ? DETAIL[detail] : ''}
         {
           vec3 upV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
           float upness = dot(normal, upV);
@@ -74,7 +116,7 @@ export function patchAtmosphere(mat: Material): void {
         totalEmissiveRadiance += vec3(1.0, 0.6, 0.22) * vGlow * uNight * (0.82 + 0.18 * sin(uTime * 9.0 + vFlick));`,
       );
   };
-  mat.customProgramCacheKey = () => 'atmo';
+  mat.customProgramCacheKey = () => `atmo-${detail ?? ''}`;
   mat.needsUpdate = true;
 }
 

@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { hallBuildingsRequired } from '../src/core/buildings';
 import {
+  crossingSin,
   distToLine,
   getLayout,
   plotInside,
   PLAZA_R,
   ROAD_HALF,
+  seaDist,
   townRadius,
   wallKind,
   wallSegments,
@@ -70,5 +72,35 @@ describe('layout', () => {
   it('wall has gates on the main roads', () => {
     const segs = wallSegments(getLayout(0), 1);
     expect(segs.filter((s) => s.gate).length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('radial roads run past the visible land, ring streets never cross the river at a shallow angle', () => {
+    for (const loc of [0, 1, 2, 3, 4, 5]) {
+      const l = getLayout(loc);
+      for (const rd of l.roads.slice(0, l.radials)) {
+        const [x, z] = rd[rd.length - 1];
+        // На побережье луч обрывается у моря, иначе уходит за край карты.
+        if (seaDist(l, x * 1.05, z * 1.05) < 0) expect(Math.hypot(x, z)).toBeGreaterThan(50);
+      }
+      for (const rd of l.roads.slice(l.radials))
+        for (let i = 1; i < rd.length; i++)
+          for (let j = 1; j < l.river.length; j++) {
+            const [a, b, c, d] = [rd[i - 1], rd[i], l.river[j - 1], l.river[j]];
+            const o = (p: number[], q: number[], r: number[]) =>
+              (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+            const hit = o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0;
+            if (hit) expect(crossingSin(a, b, c, d)).toBeGreaterThanOrEqual(0.6);
+          }
+    }
+  });
+
+  it('coast keeps plots and wall off the sea', () => {
+    const l = getLayout(3);
+    expect(l.sea).not.toBeNull();
+    for (const p of l.plots) expect(seaDist(l, p.x, p.z)).toBeLessThan(-1);
+    for (const s of wallSegments(l, BALANCE.hallMaxLevel)) {
+      const [x, z] = [(s.a[0] + s.b[0]) / 2, (s.a[1] + s.b[1]) / 2];
+      if (seaDist(l, x, z) > 0) expect(s.water).toBe(true);
+    }
   });
 });

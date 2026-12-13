@@ -69,6 +69,7 @@ const PLOT_OFF = 0.98; // от оси дороги до центра участ�
 const PLOT_STEP = 1.2;
 const PLOT_GAP = 1.12;
 const MAP_R = 16;
+const ROAD_END = 64;
 
 function rand(seed: number): () => number {
   return () => {
@@ -77,6 +78,29 @@ function rand(seed: number): () => number {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+/** Синус угла между дорогой и рекой в первом пересечении; 1 — строго поперёк. */
+export function crossingSin(a: Pt, b: Pt, c: Pt, d: Pt): number {
+  const rx = b[0] - a[0];
+  const rz = b[1] - a[1];
+  const sx = d[0] - c[0];
+  const sz = d[1] - c[1];
+  return Math.abs(rx * sz - rz * sx) / (Math.hypot(rx, rz) * Math.hypot(sx, sz) || 1);
+}
+
+function segHit(a: Pt, b: Pt, c: Pt, d: Pt): boolean {
+  const o = (p: Pt, q: Pt, r: Pt) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0;
+}
+
+/** Есть ли пересечение с рекой под острым углом (меньше ~37°). */
+function shallowCrossing(road: Pt[], river: Pt[]): boolean {
+  for (let i = 1; i < road.length; i++)
+    for (let j = 1; j < river.length; j++)
+      if (segHit(road[i - 1], road[i], river[j - 1], river[j]))
+        if (crossingSin(road[i - 1], road[i], river[j - 1], river[j]) < 0.6) return true;
+  return false;
 }
 
 /** Квадрат расстояния от точки до отрезка. */
@@ -132,7 +156,10 @@ function generate(location: number): Layout {
     const f = (r: number) => a0 + amp * Math.sin(r * 0.32 + ph) - amp * Math.sin(PLAZA_R * 0.32 + ph);
     angleAt.push(f);
     const pts: Pt[] = [];
-    for (let r = PLAZA_R; r <= MAP_R + 6; r += 0.5) pts.push([Math.cos(f(r)) * r, Math.sin(f(r)) * r]);
+    // Лучи уходят за край видимой земли: при отдалённой камере дорога не обрывается в поле.
+    // За краем участков дорога почти прямая — точки реже, треугольников меньше.
+    for (let r = PLAZA_R; r <= ROAD_END; r += r < MAP_R + 6 ? 0.5 : 1.5)
+      pts.push([Math.cos(f(r)) * r, Math.sin(f(r)) * r]);
     roads.push(pts);
   }
   // Кольцевые улицы — дугами между соседними лучами, часть дуг пропущена ради «живости».
@@ -210,6 +237,17 @@ function generate(location: number): Layout {
     plots.push(c);
   }
   const wobble: Layout['wobble'] = [rnd() * 6, rnd() * 6, 0.04 + rnd() * 0.03, 0.02 + rnd() * 0.02];
+  // Уже после участков (они не меняются): дугу, идущую почти вдоль реки, мостом не
+  // перекидываем — косой мост выглядит сломанным. Такая улица обрывается у берега.
+  const streets = roads
+    .slice(radials)
+    .flatMap((rd) =>
+      shallowCrossing(rd, river)
+        ? clipToLand(rd, (p) => distToLine(p[0], p[1], river) < RIVER_HALF + 0.45)
+        : [rd],
+    );
+  roads.length = radials;
+  roads.push(...streets);
   return { roads, radials, river, plots, wobble, sea };
 }
 

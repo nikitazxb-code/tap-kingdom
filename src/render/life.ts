@@ -73,7 +73,7 @@ function personGeometry(look: (typeof LOOKS)[number]): BufferGeometry {
 }
 
 function cloudGeometry(): BufferGeometry {
-  // Мягкие «комки» (detail 1) на плоском светло-сером днище.
+  // Мягкие «комки» (detail 1) на плоском светло-сером днище (оно снизу, хватит detail 0).
   const c = 0xffffff;
   const puff = (r: number, x: number, y: number, z: number) =>
     place(new IcosahedronGeometry(r, 1).scale(1, 0.8, 1), c, x, y, z);
@@ -83,7 +83,7 @@ function cloudGeometry(): BufferGeometry {
       puff(0.7, 0.95, 0.3, 0.15),
       puff(0.65, -0.9, 0.25, -0.1),
       puff(0.55, 0.35, 0.8, -0.15),
-      place(new IcosahedronGeometry(0.8, 1).scale(1.9, 0.3, 1.05), 0xe6edf4, 0, 0.05, 0),
+      place(new IcosahedronGeometry(0.8, 0).scale(1.9, 0.3, 1.05), 0xe6edf4, 0, 0.05, 0),
     ],
     false,
   );
