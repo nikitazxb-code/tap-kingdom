@@ -240,7 +240,7 @@ export class UI {
       return b;
     };
     this.glows.build = bigBtn(ICONS.build, 'hud.build', () => this.toggleBuild());
-    this.glows.hall = bigBtn(buildingIcon('hall'), 'b.hall.name', () =>
+    this.glows.hall = bigBtn(ICONS.castle, 'b.hall.name', () =>
       this.sheetKind === 'card' && this.card === 'hall' ? this.closeSheet() : this.openCard('hall'),
     );
     bigBtn(ICONS.crown, 'hud.kingdoms', () => api.openKingdoms());
@@ -300,9 +300,9 @@ export class UI {
     const k = activeKingdom(s);
     const r = totalRates(s);
     setText(this.goldEl, fmt(Math.floor(k.gold)));
-    setText(this.goldRate, t('hud.perSec', { v: fmt(r.gold) }));
+    setText(this.goldRate, t('hud.goldPerSec', { v: fmt(r.gold) }));
     setText(this.resEl, fmt(Math.floor(k.res)));
-    setText(this.resRate, t('hud.perSec', { v: fmt(r.res) }));
+    setText(this.resRate, t('hud.resPerSec', { v: fmt(r.res) }));
     setText(this.popEl, fmt(population(k)));
     const buff = tapBuffLeft(s);
     this.buffEl.classList.toggle('hidden', buff <= 0);

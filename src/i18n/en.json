@@ -14,7 +14,8 @@
     "settings": "Settings"
   },
   "hud": {
-    "perSec": "{v}/s",
+    "goldPerSec": "{v} G/s",
+    "resPerSec": "{v} R/s",
     "build": "Build",
     "menu": "Menu",
     "tapHint": "Tap the town hall!",
@@ -220,12 +221,12 @@
   "kingdoms": {
     "title": "Kingdoms",
     "renown": "Renown: {n} · +{p} % to all income",
-    "tribute": "Tribute from old lands: +{v}/s",
+    "tribute": "Tribute from old lands: +{v} G/s",
     "here": "You are here",
     "go": "Go",
     "found": "Send settlers",
     "foundConfirm": "Tap again — off we go!",
-    "stats": "Town hall lv {lv} · {v}/s",
+    "stats": "Town hall lv {lv} · {v} G/s",
     "locked": "Found first: {name}",
     "needHall": "Town hall lv {have}/{need}",
     "needPop": "Population {have}/{need}",
