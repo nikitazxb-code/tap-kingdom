@@ -394,7 +394,47 @@ export function wallSegments(l: Layout, hallLevel: number): WallSeg[] {
     const order = Math.min(i + 0.5, n - i - 0.5) / (n / 2);
     segs.push({ a, b, kind: wallKind(hallLevel, order), gate: gate && !water, water });
   }
+  mergeGatesIntoWater(segs);
   return segs;
+}
+
+/** Сколько пролётов стены может отделять ворота от воды, чтобы слить их в один проём. */
+const GATE_WATER_GAP = 3;
+
+/**
+ * Ворота вплотную к реке выглядят криво: дорога ныряет в них наискось и сразу
+ * уходит на мост сбоку от проезда. Такие ворота и огрызок стены до воды
+ * становятся частью водного проёма — его закрывают башни, мост идёт прямо в разрыв.
+ */
+function mergeGatesIntoWater(segs: WallSeg[]): void {
+  const n = segs.length;
+  for (let i = 0; i < n; i++) {
+    if (!segs[i].gate) continue;
+    for (const dir of [1, -1]) {
+      for (let k = 1; k <= GATE_WATER_GAP + 1; k++) {
+        const s = segs[(i + dir * k + n) % n];
+        if (s.gate) break;
+        if (!s.water) continue;
+        for (let m = 0; m < k; m++) {
+          const q = segs[(i + dir * m + n) % n];
+          q.water = true;
+          q.gate = false;
+        }
+        break;
+      }
+    }
+  }
+  // Остаток той же арки ворот, касающийся проёма, уходит в него целиком.
+  for (let changed = true; changed;) {
+    changed = false;
+    for (let i = 0; i < n; i++) {
+      const s = segs[i];
+      if (!s.gate || !(segs[(i + 1) % n].water || segs[(i + n - 1) % n].water)) continue;
+      s.gate = false;
+      s.water = true;
+      changed = true;
+    }
+  }
 }
 
 export function wallKind(hallLevel: number, order: number): number {

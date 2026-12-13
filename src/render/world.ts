@@ -108,6 +108,56 @@ function ribbon(
   }
 }
 
+/**
+ * Полосы вдоль линии на смещениях `offs` (доли `half`, −1…1) с цветами `cols`;
+ * lane = |смещение| — для шейдера (колеи, снежная кромка).
+ */
+function strips(
+  line: Pt[],
+  half: number,
+  offs: number[],
+  cols: Color[],
+  y: number,
+  out: number[],
+  col: number[],
+  lane: number[],
+  /** true — вершина на перекрёстке: колей там нет (lane = 0), полотно ровное. */
+  flat?: (x: number, z: number) => boolean,
+): void {
+  const side: [number, number][][] = offs.map(() => []);
+  const still: boolean[] = [];
+  for (let i = 0; i < line.length; i++) {
+    const a = line[Math.max(0, i - 1)];
+    const b = line[Math.min(line.length - 1, i + 1)];
+    const dx = b[0] - a[0];
+    const dz = b[1] - a[1];
+    const l = Math.hypot(dx, dz) || 1;
+    const [x, z] = line[i];
+    offs.forEach((o, k) => side[k].push([x + (dz / l) * half * o, z - (dx / l) * half * o]));
+    still.push(flat?.(x, z) ?? false);
+  }
+  const push = (k: number, i: number) => {
+    const p = side[k][i];
+    out.push(p[0], y, p[1]);
+    col.push(cols[k].r, cols[k].g, cols[k].b);
+    lane.push(still[i] ? 0 : Math.abs(offs[k]));
+  };
+  for (let i = 1; i < line.length; i++) {
+    for (let k = 0; k + 1 < offs.length; k++) {
+      // Против часовой сверху: offs = −1 — левый край (по нормали −dz, dx).
+      push(k, i - 1);
+      push(k, i);
+      push(k + 1, i - 1);
+      push(k + 1, i - 1);
+      push(k, i);
+      push(k + 1, i);
+    }
+  }
+}
+
+/** Доля ширины дороги, где полотно ровное; дальше — к краю темнеет обочина. */
+const ROAD_CORE = 0.72;
+
 function meshFrom(pos: number[], col: number[], glowAttr?: number[]): BufferGeometry {
   const g = new BufferGeometry();
   g.setAttribute('position', new Float32BufferAttribute(pos, 3));
@@ -1065,17 +1115,37 @@ export class World {
     const lane: number[] = [];
     const roads = this.visibleRoads();
     const r = townRadius(this.level);
+    // Два прохода: сначала обочины всех улиц, потом поверх — ровное полотно. Так на
+    // перекрёстках кромка одной дороги не ложится швом на другую: стык монолитный.
+    const pieces: [Pt[], number, number, number][] = [];
     roads.forEach((rd, i) => {
-      const y = Y_ROAD + i * 0.0004;
-      if (!cobble) return ribbon(rd, ROAD_HALF, y, 0xc7a874, 0xa98b5c, pos, col, lane);
+      if (!cobble) return void pieces.push([rd, 0xc7a874, 0xa98b5c, i]);
       // С III эпохи внутри стены всё мощёное (и лучи тоже — иначе на перекрёстках
       // грунтовка торчит клином в брусчатку), за воротами — грунтовка.
       let k =
         i < l.radials ? rd.findIndex(([x, z]) => Math.hypot(x, z) > wallRadius(l, r, Math.atan2(z, x))) : -1;
       if (k < 0) k = i < l.radials ? 0 : rd.length;
-      if (k > 0) ribbon(rd.slice(0, k + 1), ROAD_HALF, y, 0xb3aa9a, 0x9a9183, pos, col, lane);
-      if (k < rd.length)
-        ribbon(rd.slice(Math.max(0, k)), ROAD_HALF, y - 0.0002, 0xc7a874, 0xa98b5c, pos, col, lane);
+      if (k > 0) pieces.push([rd.slice(0, k + 1), 0xb3aa9a, 0x9a9183, i]);
+      if (k < rd.length) pieces.push([rd.slice(Math.max(0, k)), 0xc7a874, 0xa98b5c, i]);
+    });
+    const c = ROAD_CORE;
+    // Ступень высоты: все слои дорог укладываются ниже площади.
+    const dy = Math.min(0.0001, (Y_PLAZA - 0.0015 - Y_ROAD) / (pieces.length * 2));
+    pieces.forEach(([line, mid, edge], i) => {
+      const cm = new Color(mid);
+      const ce = new Color(edge);
+      strips(line, ROAD_HALF, [-1, -c], [ce, cm], Y_ROAD + i * dy, pos, col, lane);
+      strips(line, ROAD_HALF, [c, 1], [cm, ce], Y_ROAD + i * dy, pos, col, lane);
+    });
+    const top = Y_ROAD + pieces.length * dy;
+    pieces.forEach(([line, mid, , road], i) => {
+      const cm = new Color(mid);
+      // Колеи гаснут там, где улица вливается в другую, и у площади.
+      const flat = (x: number, z: number) =>
+        Math.hypot(x, z) < PLAZA_R + ROAD_HALF ||
+        roads.some((o, j) => j !== road && distToLine(x, z, o) < ROAD_HALF * 1.7);
+      // Чуть шире кромки обочины: без щели между проходами.
+      strips(line, ROAD_HALF, [-c - 0.02, 0, c + 0.02], [cm, cm, cm], top + i * dy, pos, col, lane, flat);
     });
     this.roads.geometry.dispose();
     this.roads.geometry = meshFrom(pos, col, lane);
