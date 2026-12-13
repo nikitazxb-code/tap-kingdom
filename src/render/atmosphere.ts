@@ -18,7 +18,7 @@ import {
 import { skyAt } from '../core/daynight';
 import { SEASON_SEC, seasonIndex, seasonLeft } from '../core/seasons';
 import { decorRand } from './world';
-import { LOOKS, type Look } from './looks';
+import { LOOKS, gradeOf, type Look } from './looks';
 
 /** Общие uniform-ы атмосферы для всех пропатченных материалов. */
 export const ATMO = {
@@ -28,6 +28,8 @@ export const ATMO = {
   uTime: { value: 0 },
   // Море для шейдера воды: (ux, uz, d, есть ли море). Формула кромки — как coastWobble.
   uSea: { value: new Vector4() },
+  // Устье реки: точка на кромке и направление течения в море (xz). Далеко — устья нет.
+  uMouth: { value: new Vector4(1e4, 1e4, 1, 0) },
   // Световой фильтр локации (см. Look.grade): множитель цвета, подъём теней, (насыщенность, контраст).
   uGradeT: { value: new Vector3(1, 1, 1) },
   uGradeL: { value: new Vector3() },
@@ -110,18 +112,25 @@ const DETAIL: Record<Detail, string> = {
     float g = vnoise(q * 7.0 + vec2(t * 0.8, t * 0.6));
     c = mix(c, vec3(0.92, 0.97, 1.0), smoothstep(0.88, 0.97, g) * 0.35 * (1.0 - uNight));
     float foam = 0.0;
+    float along = -q.x * uSea.y + q.y * uSea.x;
+    float s = q.x * uSea.x + q.y * uSea.y - uSea.z - (0.9 * sin(along * 0.33 + 1.1) + 0.45 * sin(along * 0.8 + 0.3));
+    // Устье: река и море сливаются — без пены поперёк русла и в один цвет мелководья.
+    vec2 mq = q - uMouth.xy;
+    float ma = dot(mq, uMouth.zw);
+    float mouth = (1.0 - smoothstep(0.9, 1.7, abs(dot(mq, vec2(-uMouth.w, uMouth.z))))) * smoothstep(-6.0, -1.5, ma);
+    vec3 shallow = c * vec3(1.12, 1.18, 1.08) + 0.05;
     if (vGlow < 1.5) {
       foam = smoothstep(0.8, 0.98, vGlow + 0.07 * sin(t * 1.7 + q.x * 2.0 + q.y * 1.3) + 0.12 * (n - 0.5));
+      foam *= 1.0 - mouth;
+      c = mix(c, shallow, (1.0 - smoothstep(0.0, 3.0, s)) * 0.6 * mouth);
     } else if (uSea.w > 0.5) {
-      float along = -q.x * uSea.y + q.y * uSea.x;
-      float s = q.x * uSea.x + q.y * uSea.y - uSea.z - (0.9 * sin(along * 0.33 + 1.1) + 0.45 * sin(along * 0.8 + 0.3));
       // Прибой: кромка воды набегает на песок и откатывается.
       float sw = 0.5 * (0.5 + 0.5 * sin(t * 0.8 + along * 0.12));
       if (s < -sw) discard;
-      foam = 1.0 - smoothstep(0.0, 0.25, s + sw);
+      foam = (1.0 - smoothstep(0.0, 0.25, s + sw)) * (1.0 - mouth);
       float crest = smoothstep(0.86, 1.0, sin((s + t * 0.55) * 2.2 + n * 1.5));
       foam = max(foam, crest * (1.0 - smoothstep(0.6, 3.5, s)) * 0.6);
-      c = mix(c, c * vec3(1.12, 1.18, 1.08) + 0.05, (1.0 - smoothstep(0.0, 3.0, s)) * 0.6);
+      c = mix(c, shallow, (1.0 - smoothstep(0.0, 3.0, s)) * 0.6);
     }
     c = mix(c, vec3(0.95, 0.98, 1.0), foam * 0.85);
     diffuseColor.rgb = mix(c, vec3(0.82, 0.9, 0.97), 0.3 * uSnow);
@@ -146,7 +155,7 @@ export function patchAtmosphere(mat: Material, detail?: Detail): void {
     sh.fragmentShader = sh.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform float uSnow, uAutumn, uNight, uTime;\nuniform vec4 uSea;\nuniform vec3 uGradeT, uGradeL, uGradeS;\nvarying float vGlow;\nvarying float vFlick;\nvarying vec3 vWPos;' +
+        '#include <common>\nuniform float uSnow, uAutumn, uNight, uTime;\nuniform vec4 uSea, uMouth;\nuniform vec3 uGradeT, uGradeL, uGradeS;\nvarying float vGlow;\nvarying float vFlick;\nvarying vec3 vWPos;' +
           (detail ? NOISE : ''),
       )
       .replace(
@@ -378,7 +387,7 @@ export class Atmosphere {
     this.fog.near = look.fogNear;
     this.fog.far = look.fogFar;
     this.snow = -1; // без медленного «таяния» при переходе
-    const g = look.grade;
+    const g = gradeOf(look);
     ATMO.uGradeT.value.fromArray(g.tint);
     ATMO.uGradeL.value.fromArray(g.lift);
     ATMO.uGradeS.value.set(g.sat, g.con, 0);

@@ -46,6 +46,26 @@ export interface Grade {
   con: number;
 }
 
+/**
+ * Общая «старинность» кадра: чуть выцветшие краски, тёплые тени, мягкий контраст.
+ * Фильтр локации ложится поверх лишь долей GRADE_MIX — иначе он перекрашивает
+ * снег и воду под себя и зима перестаёт читаться.
+ */
+const ANTIQUE: Grade = { tint: [1.015, 1, 0.965], lift: [0.045, 0.03, 0.012], sat: 0.88, con: 0.97 };
+const GRADE_MIX = 0.3;
+
+/** Итоговый фильтр: общая старинность + приглушённый оттенок локации. */
+export function gradeOf(look: Look): Grade {
+  const g = look.grade;
+  const k = (v: number) => 1 + (v - 1) * GRADE_MIX;
+  return {
+    tint: [0, 1, 2].map((i) => ANTIQUE.tint[i] * k(g.tint[i])) as Grade['tint'],
+    lift: [0, 1, 2].map((i) => ANTIQUE.lift[i] + g.lift[i] * GRADE_MIX) as Grade['lift'],
+    sat: ANTIQUE.sat * k(g.sat),
+    con: ANTIQUE.con * k(g.con),
+  };
+}
+
 const BASE: Look = {
   grass: [0x74ad4c, 0x5f9a3e, 0x8cc05a],
   bank: 0x8fb35a,

@@ -799,6 +799,35 @@ const FAR_R1 = 54;
 /** Камера смотрит с +x+z: высокие горы с этой стороны закрыли бы город. */
 const CAMERA_SIDE = Math.PI / 4;
 
+function smooth(a: number, b: number, x: number): number {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+
+/** Где река впадает в море (ближайшее к городу пересечение кромки) и куда течёт. */
+function riverMouth(l: Layout): [number, number, number, number] | null {
+  if (!l.sea) return null;
+  let best: [number, number, number, number] | null = null;
+  let bestR = Infinity;
+  for (let i = 1; i < l.river.length; i++) {
+    const a = l.river[i - 1];
+    const b = l.river[i];
+    const da = seaDist(l, a[0], a[1]);
+    const db = seaDist(l, b[0], b[1]);
+    if (da > 0 === db > 0) continue;
+    const t = da / (da - db);
+    const x = a[0] + (b[0] - a[0]) * t;
+    const z = a[1] + (b[1] - a[1]) * t;
+    if (Math.hypot(x, z) >= bestR) continue;
+    bestR = Math.hypot(x, z);
+    // Направление — от суши к морю.
+    const sgn = db > da ? 1 : -1;
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    best = [x, z, ((b[0] - a[0]) / len) * sgn, ((b[1] - a[1]) / len) * sgn];
+  }
+  return best;
+}
+
 function coastLine(sea: Sea): Pt[] {
   const pts: Pt[] = [];
   for (let t = -60; t <= 60; t += 0.5) {
@@ -1085,6 +1114,9 @@ export class World {
       this.water.geometry = this.waterGeometry();
       const sea = this.layout.sea;
       ATMO.uSea.value.set(sea?.ux ?? 0, sea?.uz ?? 0, sea?.d ?? 0, sea ? 1 : 0);
+      const m = riverMouth(this.layout);
+      if (m) ATMO.uMouth.value.set(...m);
+      else ATMO.uMouth.value.set(1e4, 1e4, 1, 0);
     }
     if (locChanged || level !== this.level || tier !== this.tier) {
       this.level = level;
@@ -1219,6 +1251,14 @@ export class World {
     ribbon(this.layout.river, RIVER_HALF + 0.35, Y_BANK, 0xcdb98a, lk.bank, pos, col);
     const sea = this.layout.sea;
     if (sea) {
+      // У устья береговой песок реки переходит в морской пляж без ступеньки.
+      const beach = new Color(0xd6c08a);
+      for (let v = 0; v < pos.length; v += 3) {
+        const k = smooth(-5, -1.5, seaDist(this.layout, pos[v], pos[v + 2]));
+        col[v] += (beach.r - col[v]) * k;
+        col[v + 1] += (beach.g - col[v + 1]) * k;
+        col[v + 2] += (beach.b - col[v + 2]) * k;
+      }
       const coast = coastLine(sea);
       // Мокрый песок у воды, сухой и светлый дальше, у травы — в тон берегу.
       ribbon(coast, 1.5, Y_BANK, 0xd6c08a, 0xc9bf86, pos, col);
@@ -1239,6 +1279,14 @@ export class World {
     ribbon(this.layout.river, RIVER_HALF, Y_WATER, lk.water[0], lk.water[1], pos, col, edge);
     const sea = this.layout.sea;
     if (sea) {
+      // К устью стрежень реки светлеет до цвета прибрежного моря — шва нет.
+      const shoal = new Color(lk.water[1]);
+      for (let v = 0; v < pos.length; v += 3) {
+        const k = smooth(-6, -1, seaDist(this.layout, pos[v], pos[v + 2]));
+        col[v] += (shoal.r - col[v]) * k;
+        col[v + 1] += (shoal.g - col[v + 1]) * k;
+        col[v + 2] += (shoal.b - col[v + 2]) * k;
+      }
       // Открытое море до края карты. Чуть заходит на песок: кромку двигает шейдер (прибой).
       const { ux, uz } = sea;
       const deep = coastLine(sea).map(([x, z]): Pt => [x + ux * 29.4, z + uz * 29.4]);
