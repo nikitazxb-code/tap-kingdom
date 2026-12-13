@@ -20,7 +20,7 @@ import { addDouble, advanceTutorial, checkAchievements, claimDaily, claimGift, l
 import { TUTORIAL } from './data/meta';
 import { LOCATIONS } from './data/kingdoms';
 import { isNight, skipTime } from './core/daynight';
-import { FixedStep } from './core/loop';
+import { FixedStep, frameGap } from './core/loop';
 import { SEASON_SEC, seasonAt, seasonIndex } from './core/seasons';
 import { TIME } from './data/time';
 import { applyOffline, computeOffline, type OfflineGain } from './core/offline';
@@ -454,7 +454,8 @@ async function boot(): Promise<void> {
   skipTime(state, away);
   let season = seasonIndex(state.clock);
 
-  const step = new FixedStep(BALANCE.tickHz);
+  // Догоняем до порога офлайна целиком: тик дешёвый, 300 шагов — доли миллисекунды.
+  const step = new FixedStep(BALANCE.tickHz, Math.ceil(BALANCE.offlineMinSeconds * BALANCE.tickHz));
   let last = performance.now();
   let uiAcc = 0;
   let metaAcc = 0;
@@ -465,11 +466,16 @@ async function boot(): Promise<void> {
     requestAnimationFrame(frame);
     // YouTube требует остановить всё исполнение на паузе платформы.
     if (hidden) return;
-    const dt = Math.min(0.25, (now - last) / 1000);
+    const gap = frameGap((now - last) / 1000, BALANCE.offlineMinSeconds);
+    const dt = Math.min(0.25, gap.tick);
     last = now;
     const paused = adPaused;
+    if (!paused && gap.away > 0) {
+      offerOffline(computeOffline(state, gap.away));
+      skipTime(state, gap.away);
+    }
     if (!paused) {
-      for (let n = step.advance(dt); n > 0; n--) {
+      for (let n = step.advance(gap.tick); n > 0; n--) {
         tick(state, step.step);
         const c = stepEncounters(state);
         if (c.spawned) {

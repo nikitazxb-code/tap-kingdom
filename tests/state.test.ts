@@ -6,7 +6,7 @@ import { createState, deserialize, migrate, SAVE_VERSION, serialize } from '../s
 import { build } from '../src/core/buildings';
 import { computeOffline, applyOffline, offlineCapHours } from '../src/core/offline';
 import { activeKingdom } from '../src/core/state';
-import { FixedStep } from '../src/core/loop';
+import { FixedStep, frameGap } from '../src/core/loop';
 import { getLayout } from '../src/core/layout';
 
 describe('state & save', () => {
@@ -92,5 +92,11 @@ describe('fixed step loop', () => {
     const l = new FixedStep(10, 10);
     expect(l.advance(100)).toBe(10);
     expect(l.alpha).toBe(0);
+  });
+
+  it('long frame gaps become offline time, short ones are caught up', () => {
+    expect(frameGap(5, 30)).toEqual({ tick: 5, away: 0 });
+    expect(frameGap(600, 30)).toEqual({ tick: 0, away: 600 });
+    expect(frameGap(-1, 30)).toEqual({ tick: 0, away: 0 });
   });
 });

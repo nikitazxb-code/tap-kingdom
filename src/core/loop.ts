@@ -28,3 +28,12 @@ export class FixedStep {
     return this.acc / this.step;
   }
 }
+
+/**
+ * Окно может перестать рисоваться, не став «скрытым» (перекрыто, свёрнуто в панели):
+ * короткую паузу догоняем тиками, длинную — начисляем как офлайн, иначе время теряется.
+ */
+export function frameGap(sec: number, offlineMinSec: number): { tick: number; away: number } {
+  if (!(sec > 0)) return { tick: 0, away: 0 };
+  return sec >= offlineMinSec ? { tick: 0, away: sec } : { tick: sec, away: 0 };
+}
