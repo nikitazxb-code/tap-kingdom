@@ -12,7 +12,7 @@ export const DETAIL_LEVELS: readonly Detail[] = [
   { pixelRatio: 1, decor: 0.4, shadows: false },
   { pixelRatio: 1, decor: 0.6, shadows: true },
   { pixelRatio: 1.5, decor: 0.6, shadows: true },
-  { pixelRatio: 2, decor: 0.85, shadows: true },
+  { pixelRatio: 2, decor: 0.75, shadows: true },
 ];
 
 const FIXED: Record<Exclude<Quality, 'auto'>, number> = { low: 0, medium: 2, high: 3 };

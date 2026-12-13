@@ -275,12 +275,14 @@ const builders: Record<BuildingId, (p: Palette, t: number) => Part[]> = {
     chimney(parts, p, 0.16, h + 0.05, -0.12, 0.28 + t * 0.03);
     if (t >= 1) porch(parts, p, fz, 0.3);
     else woodpile(parts, w / 2 + 0.1, -0.05, Math.PI / 2);
-    // Скамейка у входа.
-    parts.push(box(0.16, 0.025, 0.06, 0x8a6a45, -0.24, 0.08, fz + 0.1));
-    parts.push(
-      box(0.025, 0.08, 0.05, 0x5b3a1f, -0.31, 0, fz + 0.1),
-      box(0.025, 0.08, 0.05, 0x5b3a1f, -0.17, 0, fz + 0.1),
-    );
+    // Скамейка у входа (с III эпохи вход занимает крыльцо со слуховым окном над ним).
+    if (t < 2) {
+      parts.push(box(0.16, 0.025, 0.06, 0x8a6a45, -0.24, 0.08, fz + 0.1));
+      parts.push(
+        box(0.025, 0.08, 0.05, 0x5b3a1f, -0.31, 0, fz + 0.1),
+        box(0.025, 0.08, 0.05, 0x5b3a1f, -0.17, 0, fz + 0.1),
+      );
+    }
     if (t >= 3) flag(parts, p, -0.22, h + 0.2, 0.1);
     return parts;
   },
@@ -635,10 +637,6 @@ const landmarkBuilders: Record<Landmark, (t: number) => Part[]> = {
     }
     parts.push(place(new CylinderGeometry(0.04, 0.06, 0.4, 5), 0x6b4423, 0.16, 0.75, 0, 0, 0, -0.8));
     parts.push(place(new CylinderGeometry(0.04, 0.06, 0.38, 5), 0x6b4423, -0.14, 0.72, 0.06, 0, 0, 0.8));
-    parts.push(place(new IcosahedronGeometry(0.5, 0), 0x4f9a3a, 0, 1.05, 0));
-    parts.push(place(new IcosahedronGeometry(0.38, 0), 0x5fa244, 0.38, 0.92, 0.12));
-    parts.push(place(new IcosahedronGeometry(0.36, 0), 0x468a34, -0.34, 0.95, -0.1));
-    parts.push(place(new IcosahedronGeometry(0.3, 0), 0x6db24e, 0.05, 1.38, 0.12));
     // Кольцевая скамья из досок.
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2;
@@ -660,7 +658,6 @@ const landmarkBuilders: Record<Landmark, (t: number) => Part[]> = {
       glow(
         place(new IcosahedronGeometry(r, 0).scale(0.6, h, 0.6), c, x, 0.22 + r * h * 0.7, z, tilt, 0, tilt),
       );
-    parts.push(gem(0.16, 2.6, 0, 0, 0, 0xf2c94c));
     parts.push(gem(0.1, 2.2, 0.13, 0.06, 0.4, 0xffe08a));
     parts.push(gem(0.09, 2, -0.12, -0.04, -0.45, 0xe8b33a));
     parts.push(gem(0.07, 1.8, 0.02, -0.14, 0.3, 0xffe9a8));
@@ -707,9 +704,6 @@ const landmarkBuilders: Record<Landmark, (t: number) => Part[]> = {
     parts.push(cyl(0.2, 0.22, 0x2e2e33, 0, 0.1, 0, 9, 0.17));
     parts.push(cyl(0.2, 0.03, 0x3a3a40, 0, 0.32, 0, 9));
     parts.push(glow(cyl(0.16, 0.01, 0x7bd14a, 0, 0.33, 0, 9)));
-    // Пузыри зелья.
-    parts.push(glow(place(new IcosahedronGeometry(0.04, 0), 0xa8f070, 0.05, 0.36, 0.02)));
-    parts.push(glow(place(new IcosahedronGeometry(0.03, 0), 0xa8f070, -0.06, 0.35, -0.04)));
     // Тренога из жердей.
     for (let i = 0; i < 3; i++) {
       const a = (i / 3) * Math.PI * 2 + 0.5;
@@ -752,8 +746,6 @@ const landmarkBuilders: Record<Landmark, (t: number) => Part[]> = {
         ),
       );
     }
-    parts.push(glow(cone(0.13, 0.3, 0xff8a2a, 0, 0.04, 0, 5)));
-    parts.push(glow(cone(0.08, 0.22, 0xffd25a, 0.03, 0.08, 0.02, 5)));
     // Рунный камень за костром: грубый, чуть наклонённый.
     parts.push(
       place(
@@ -792,6 +784,62 @@ const landmarkBuilders: Record<Landmark, (t: number) => Part[]> = {
     return parts;
   },
 };
+
+/**
+ * Подвижная часть символа площади (в своей системе: начало — в точке `pivot`).
+ * flame — пламя пляшет, bubble — пузыри зелья, spin — кристалл медленно вращается,
+ * sway — крона качается на ветру.
+ */
+export type LandmarkMotion = 'flame' | 'bubble' | 'spin' | 'sway';
+
+const landmarkAnims: Partial<
+  Record<Landmark, { pivot: [number, number, number]; motion: LandmarkMotion; parts: () => Part[] }>
+> = {
+  bonfire: {
+    pivot: [0, 0.04, 0],
+    motion: 'flame',
+    parts: () => [
+      glow(cone(0.13, 0.3, 0xff8a2a, 0, 0, 0, 5)),
+      glow(cone(0.08, 0.22, 0xffd25a, 0.03, 0.04, 0.02, 5)),
+      glow(cone(0.05, 0.14, 0xfff0a0, -0.03, 0.02, -0.02, 4)),
+    ],
+  },
+  cauldron: {
+    pivot: [0, 0.33, 0],
+    motion: 'bubble',
+    parts: () => [
+      glow(place(new IcosahedronGeometry(0.04, 0), 0xa8f070, 0.05, 0.03, 0.02)),
+      glow(place(new IcosahedronGeometry(0.03, 0), 0xa8f070, -0.06, 0.02, -0.04)),
+      glow(place(new IcosahedronGeometry(0.025, 0), 0xc8ff90, 0.0, 0.01, 0.07)),
+    ],
+  },
+  crystal: {
+    pivot: [0, 0.22, 0],
+    motion: 'spin',
+    parts: () => [glow(place(new IcosahedronGeometry(0.16, 0).scale(0.6, 2.6, 0.6), 0xf2c94c, 0, 0.29, 0))],
+  },
+  oak: {
+    pivot: [0, 0.75, 0],
+    motion: 'sway',
+    parts: () => [
+      place(new IcosahedronGeometry(0.5, 0), 0x4f9a3a, 0, 0.3, 0),
+      place(new IcosahedronGeometry(0.38, 0), 0x5fa244, 0.38, 0.17, 0.12),
+      place(new IcosahedronGeometry(0.36, 0), 0x468a34, -0.34, 0.2, -0.1),
+      place(new IcosahedronGeometry(0.3, 0), 0x6db24e, 0.05, 0.63, 0.12),
+    ],
+  },
+};
+
+export function landmarkAnim(
+  kind: Landmark,
+): { geometry: BufferGeometry; pivot: [number, number, number]; motion: LandmarkMotion } | null {
+  const a = landmarkAnims[kind];
+  if (!a) return null;
+  const key = `lma:${kind}`;
+  let g = cache.get(key);
+  if (!g) cache.set(key, (g = finish(a.parts(), true, 0.2)));
+  return { geometry: g, pivot: a.pivot, motion: a.motion };
+}
 
 export function landmarkGeometry(kind: Landmark, tier: number): BufferGeometry {
   const key = `lm:${kind}:${kind === 'well' ? Math.min(1, tier) : 0}`;

@@ -12,6 +12,7 @@ import {
   Quaternion,
   Euler,
   Vector3,
+  Vector4,
   type Scene,
 } from 'three';
 import { skyAt } from '../core/daynight';
@@ -25,6 +26,8 @@ export const ATMO = {
   uAutumn: { value: 0 },
   uNight: { value: 0 },
   uTime: { value: 0 },
+  // Море для шейдера воды: (ux, uz, d, есть ли море). Формула кромки — как coastWobble.
+  uSea: { value: new Vector4() },
 };
 
 /**
@@ -32,7 +35,7 @@ export const ATMO = {
  * правкой стандартного Lambert-шейдера, без лишних материалов и проходов.
  */
 /** Процедурная фактура вместо текстур: зерно и пятна травы, камешки грунтовки, брусчатка. */
-export type Detail = 'ground' | 'road';
+export type Detail = 'ground' | 'road' | 'water';
 
 const NOISE = `
 float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -69,6 +72,33 @@ const DETAIL: Record<Detail, string> = {
     vec3 cob = c * mix(0.7, stone, smoothstep(0.03, 0.1, edge));
     diffuseColor.rgb = mix(cob, dirt, smoothstep(0.12, 0.2, sat));
   }`,
+  // У воды атрибут glow значит другое: 0..1 — близость к берегу реки/пруда, 3 — море.
+  water: `{
+    vec2 q = vWPos.xz;
+    float t = uTime;
+    vec3 c = diffuseColor.rgb;
+    float n = vnoise(q * 1.6 + vec2(t * 0.35, t * 0.22)) * 0.6 + vnoise(q * 4.3 - vec2(t * 0.5, -t * 0.3)) * 0.4;
+    c *= 0.88 + 0.24 * n;
+    // Солнечные блики бегут по ряби.
+    float g = vnoise(q * 7.0 + vec2(t * 0.8, t * 0.6));
+    c = mix(c, vec3(0.92, 0.97, 1.0), smoothstep(0.88, 0.97, g) * 0.35 * (1.0 - uNight));
+    float foam = 0.0;
+    if (vGlow < 1.5) {
+      foam = smoothstep(0.8, 0.98, vGlow + 0.07 * sin(t * 1.7 + q.x * 2.0 + q.y * 1.3) + 0.12 * (n - 0.5));
+    } else if (uSea.w > 0.5) {
+      float along = -q.x * uSea.y + q.y * uSea.x;
+      float s = q.x * uSea.x + q.y * uSea.y - uSea.z - (0.9 * sin(along * 0.33 + 1.1) + 0.45 * sin(along * 0.8 + 0.3));
+      // Прибой: кромка воды набегает на песок и откатывается.
+      float sw = 0.5 * (0.5 + 0.5 * sin(t * 0.8 + along * 0.12));
+      if (s < -sw) discard;
+      foam = 1.0 - smoothstep(0.0, 0.25, s + sw);
+      float crest = smoothstep(0.86, 1.0, sin((s + t * 0.55) * 2.2 + n * 1.5));
+      foam = max(foam, crest * (1.0 - smoothstep(0.6, 3.5, s)) * 0.6);
+      c = mix(c, c * vec3(1.12, 1.18, 1.08) + 0.05, (1.0 - smoothstep(0.0, 3.0, s)) * 0.6);
+    }
+    c = mix(c, vec3(0.95, 0.98, 1.0), foam * 0.85);
+    diffuseColor.rgb = mix(c, vec3(0.82, 0.9, 0.97), 0.3 * uSnow);
+  }`,
 };
 
 export function patchAtmosphere(mat: Material, detail?: Detail): void {
@@ -89,14 +119,26 @@ export function patchAtmosphere(mat: Material, detail?: Detail): void {
     sh.fragmentShader = sh.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform float uSnow, uAutumn, uNight, uTime;\nvarying float vGlow;\nvarying float vFlick;\nvarying vec3 vWPos;' +
+        '#include <common>\nuniform float uSnow, uAutumn, uNight, uTime;\nuniform vec4 uSea;\nvarying float vGlow;\nvarying float vFlick;\nvarying vec3 vWPos;' +
           (detail ? NOISE : ''),
       )
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
         ${detail ? DETAIL[detail] : ''}
-        {
+        ${detail === 'water' ? '' : ATMO_BLOCK}`,
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        ${detail === 'water' ? '' : GLOW_LINE}`,
+      );
+  };
+  mat.customProgramCacheKey = () => `atmo-${detail ?? ''}`;
+  mat.needsUpdate = true;
+}
+
+const ATMO_BLOCK = `{
           vec3 upV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
           float upness = dot(normal, upV);
           vec3 c = diffuseColor.rgb;
@@ -108,17 +150,10 @@ export function patchAtmosphere(mat: Material, detail?: Detail): void {
           diffuseColor.rgb = mix(c, fall, green * uAutumn);
           // Снег не до конца белый: дороги и площадь всё ещё угадываются.
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.94, 1.0), 0.86 * uSnow * smoothstep(0.4, 0.8, upness));
-        }`,
-      )
-      .replace(
-        '#include <emissivemap_fragment>',
-        `#include <emissivemap_fragment>
-        totalEmissiveRadiance += vec3(1.0, 0.6, 0.22) * vGlow * uNight * (0.82 + 0.18 * sin(uTime * 9.0 + vFlick));`,
-      );
-  };
-  mat.customProgramCacheKey = () => `atmo-${detail ?? ''}`;
-  mat.needsUpdate = true;
-}
+        }`;
+
+const GLOW_LINE =
+  'totalEmissiveRadiance += vec3(1.0, 0.6, 0.22) * vGlow * uNight * (0.82 + 0.18 * sin(uTime * 9.0 + vFlick));';
 
 /** Цвета неба днём по сезонам (весна, лето, осень, зима). */
 const DAY_SKY = [0x9fd4f0, 0x8ccff7, 0xa9c9df, 0xc3d3e0].map((c) => new Color(c));

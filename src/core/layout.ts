@@ -89,20 +89,6 @@ export function crossingSin(a: Pt, b: Pt, c: Pt, d: Pt): number {
   return Math.abs(rx * sz - rz * sx) / (Math.hypot(rx, rz) * Math.hypot(sx, sz) || 1);
 }
 
-function segHit(a: Pt, b: Pt, c: Pt, d: Pt): boolean {
-  const o = (p: Pt, q: Pt, r: Pt) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
-  return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0;
-}
-
-/** Есть ли пересечение с рекой под острым углом (меньше ~37°). */
-function shallowCrossing(road: Pt[], river: Pt[]): boolean {
-  for (let i = 1; i < road.length; i++)
-    for (let j = 1; j < river.length; j++)
-      if (segHit(road[i - 1], road[i], river[j - 1], river[j]))
-        if (crossingSin(road[i - 1], road[i], river[j - 1], river[j]) < 0.6) return true;
-  return false;
-}
-
 /** Квадрат расстояния от точки до отрезка. */
 function segDist2(px: number, pz: number, a: Pt, b: Pt): number {
   const dx = b[0] - a[0];
@@ -237,15 +223,11 @@ function generate(location: number): Layout {
     plots.push(c);
   }
   const wobble: Layout['wobble'] = [rnd() * 6, rnd() * 6, 0.04 + rnd() * 0.03, 0.02 + rnd() * 0.02];
-  // Уже после участков (они не меняются): дугу, идущую почти вдоль реки, мостом не
-  // перекидываем — косой мост выглядит сломанным. Такая улица обрывается у берега.
+  // Уже после участков (они не меняются): мосты только на лучах. Кольцевая улица
+  // обрывается у берега — второй мост рядом с главным лишний и ложится косо.
   const streets = roads
     .slice(radials)
-    .flatMap((rd) =>
-      shallowCrossing(rd, river)
-        ? clipToLand(rd, (p) => distToLine(p[0], p[1], river) < RIVER_HALF + 0.45)
-        : [rd],
-    );
+    .flatMap((rd) => clipToLand(rd, (p) => distToLine(p[0], p[1], river) < RIVER_HALF + 0.45));
   roads.length = radials;
   roads.push(...streets);
   return { roads, radials, river, plots, wobble, sea };
@@ -310,11 +292,13 @@ export function wallSegments(l: Layout, hallLevel: number): WallSeg[] {
     const gate = l.roads
       .slice(0, l.radials)
       .some((rd) => [a, b, [mx, mz] as Pt].some(([x, z]) => distToLine(x, z, rd) < ROAD_HALF + 0.12));
-    // Над рекой и вдоль моря стены нет: вода сама граница.
-    const water = distToLine(mx, mz, l.river) < RIVER_HALF + 0.3 || seaDist(l, mx, mz) > -0.6;
+    // Над рекой и вдоль моря стены нет: вода сама граница. Дорога у самой воды идёт
+    // по мосту — ворот на воде не ставим, проём закрывают башни на берегах.
+    const nearRiver = distToLine(mx, mz, l.river) < RIVER_HALF + (gate ? 1.1 : 0.3);
+    const water = nearRiver || seaDist(l, mx, mz) > -0.6;
     // Порядок стройки: 0 у главных ворот, 1 — напротив.
     const order = Math.min(i + 0.5, n - i - 0.5) / (n / 2);
-    segs.push({ a, b, kind: wallKind(hallLevel, order), gate, water });
+    segs.push({ a, b, kind: wallKind(hallLevel, order), gate: gate && !water, water });
   }
   return segs;
 }

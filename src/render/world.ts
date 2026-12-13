@@ -10,6 +10,7 @@ import {
   IcosahedronGeometry,
   InstancedMesh,
   type Material,
+  Euler,
   Matrix4,
   Mesh,
   MeshLambertMaterial,
@@ -36,9 +37,9 @@ import {
   type WallSeg,
 } from '../core/layout';
 import { box, cone, cyl, finish, glow, place, roof, xform, type Part } from './kit';
-import { patchAtmosphere } from './atmosphere';
+import { ATMO, patchAtmosphere } from './atmosphere';
 import { lookOf, type Look } from './looks';
-import { landmarkGeometry } from './models';
+import { landmarkAnim, landmarkGeometry, type LandmarkMotion } from './models';
 
 /** Декор вокруг города; только косметика, на сохранение не влияет. */
 export function decorRand(seed: number): () => number {
@@ -65,6 +66,7 @@ function ribbon(
   edge: number,
   out: number[],
   col: number[],
+  shore?: number[],
 ): void {
   const cm = new Color(mid);
   const ce = new Color(edge);
@@ -87,6 +89,8 @@ function ribbon(
   const push = (p: [number, number], c: Color) => {
     out.push(p[0], y, p[1]);
     col.push(c.r, c.g, c.b);
+    // Для воды: 1 у берега, 0 на стрежне (по этому шейдер рисует пену).
+    shore?.push(c === cm ? 0 : 1);
   };
   for (let i = 1; i < line.length; i++) {
     for (const [s0, s1, c0, c1] of [
@@ -104,10 +108,11 @@ function ribbon(
   }
 }
 
-function meshFrom(pos: number[], col: number[]): BufferGeometry {
+function meshFrom(pos: number[], col: number[], glowAttr?: number[]): BufferGeometry {
   const g = new BufferGeometry();
   g.setAttribute('position', new Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new Float32BufferAttribute(col, 3));
+  if (glowAttr) g.setAttribute('glow', new Float32BufferAttribute(glowAttr, 1));
   g.computeVertexNormals();
   g.computeBoundingSphere();
   return g;
@@ -398,7 +403,14 @@ function wallGeometry(l: Layout, level: number): BufferGeometry {
     if (prev.kind >= 0 && !prev.gate) parts.push(...xform(endTower(prev.kind), a[0], a[1], ry));
     if (next.kind >= 0 && !next.gate) parts.push(...xform(endTower(next.kind), b[0], b[1], ry));
     const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    if (prev.kind >= 2 && next.kind >= 2 && len < 4.5) {
+    // Если через проём идёт дорога по мосту, решётку не опускаем — только башни.
+    let road = false;
+    for (let k = i; k <= j; k++) {
+      const q = segs[k % n];
+      const m: Pt = [(q.a[0] + q.b[0]) / 2, (q.a[1] + q.b[1]) / 2];
+      road ||= l.roads.slice(0, l.radials).some((rd) => distToLine(m[0], m[1], rd) < ROAD_HALF + 0.3);
+    }
+    if (!road && prev.kind >= 2 && next.kind >= 2 && len < 4.5) {
       const f = segFrame({ a, b, kind: 0, gate: false, water: false });
       parts.push(...xform(waterGate(Math.min(prev.kind, next.kind), f.len), f.x, f.z, f.ry));
     }
@@ -490,6 +502,21 @@ const sail = (a: number, y: number, z: number) =>
     0,
     -a,
   );
+
+/** Крылья мельницы отдельно: вращаются вокруг вала (начало координат — ось). */
+function sailsGeometry(): BufferGeometry {
+  return finish(
+    [
+      sail(0, 0, 0),
+      sail(Math.PI / 2, 0, 0),
+      sail(Math.PI, 0, 0),
+      sail((Math.PI * 3) / 2, 0, 0),
+      place(new CylinderGeometry(0.06, 0.06, 0.05, 6), 0x5b3a1f, 0, 0, 0, 0, Math.PI / 2),
+    ],
+    true,
+    0.4,
+  );
+}
 
 function decorGeometries(): Record<DecorKind, BufferGeometry> {
   return {
@@ -645,10 +672,6 @@ function decorGeometries(): Record<DecorKind, BufferGeometry> {
         box(0.18, 0.28, 0.04, 0x4a2e18, 0, 0, 0.33),
         cone(0.33, 0.42, 0x8d3a20, 0, 1.05, 0, 8),
         place(new CylinderGeometry(0.05, 0.05, 0.14, 5), 0x5b3a1f, 0, 1.02, 0.33, 0, Math.PI / 2),
-        sail(0.4, 1.02, 0.4),
-        sail(0.4 + Math.PI / 2, 1.02, 0.4),
-        sail(0.4 + Math.PI, 1.02, 0.4),
-        sail(0.4 + (Math.PI * 3) / 2, 1.02, 0.4),
       ],
       true,
       0.5,
@@ -657,19 +680,19 @@ function decorGeometries(): Record<DecorKind, BufferGeometry> {
 }
 
 const DECOR_COUNTS: Record<DecorKind, number> = {
-  pine: 190,
-  oak: 110,
+  pine: 155,
+  oak: 100,
   rock: 55,
-  bush: 105,
+  bush: 90,
   flower: 260,
-  tuft: 360,
-  pebble: 170,
-  mushroom: 60,
-  stump: 25,
-  reeds: 80,
+  tuft: 250,
+  pebble: 110,
+  mushroom: 40,
+  stump: 18,
+  reeds: 65,
   peak: 16,
   cliff: 34,
-  deadtree: 50,
+  deadtree: 40,
   boat: 9,
   field: 26,
   hay: 40,
@@ -697,7 +720,7 @@ const CAMERA_SIDE = Math.PI / 4;
 
 function coastLine(sea: Sea): Pt[] {
   const pts: Pt[] = [];
-  for (let t = -60; t <= 60; t += 0.8) {
+  for (let t = -60; t <= 60; t += 0.5) {
     const k = sea.d + coastWobble(t);
     pts.push([sea.ux * k - sea.uz * t, sea.uz * k + sea.ux * t]);
   }
@@ -827,6 +850,16 @@ export class World {
   private readonly wall: Mesh;
   private readonly bridges: Mesh;
   private readonly landmark: Mesh;
+  private readonly landmarkAnim: Mesh;
+  private motion: LandmarkMotion | null = null;
+  /** Мельницы (их крылья крутятся) и лодки (качаются на волне). */
+  private readonly sails: InstancedMesh;
+  private readonly mills: Decor[] = [];
+  private readonly boats: { im: InstancedMesh; i: number; d: Decor }[] = [];
+  private readonly e = new Euler();
+  private readonly m2 = new Matrix4();
+  private readonly shore: Mesh;
+  private pondShape: number[][] = [];
   private ponds: Pond[] = [];
   private readonly decor = new Map<string, InstancedMesh>();
   private decorList: Decor[] = [];
@@ -850,6 +883,9 @@ export class World {
     this.roads.receiveShadow = true;
     this.plaza = new Mesh(new BufferGeometry(), roadMat);
     this.plaza.receiveShadow = true;
+    this.shore = new Mesh(new BufferGeometry(), groundMat);
+    this.shore.receiveShadow = true;
+    patchAtmosphere(this.waterMat, 'water');
     this.water = new Mesh(new BufferGeometry(), this.waterMat);
     this.water.receiveShadow = true;
     this.wall = new Mesh(new BufferGeometry(), mat);
@@ -858,7 +894,24 @@ export class World {
     this.bridges.castShadow = this.bridges.receiveShadow = true;
     this.landmark = new Mesh(new BufferGeometry(), mat);
     this.landmark.castShadow = this.landmark.receiveShadow = true;
-    this.group.add(this.ground, this.roads, this.plaza, this.water, this.wall, this.bridges, this.landmark);
+    this.landmarkAnim = new Mesh(new BufferGeometry(), mat);
+    this.landmarkAnim.castShadow = true;
+    this.landmark.add(this.landmarkAnim);
+    this.sails = new InstancedMesh(sailsGeometry(), mat, Math.ceil(DECOR_COUNTS.mill * DECOR_MAX));
+    this.sails.castShadow = true;
+    this.sails.frustumCulled = false;
+    this.sails.count = 0;
+    this.group.add(this.sails);
+    this.group.add(
+      this.ground,
+      this.shore,
+      this.roads,
+      this.plaza,
+      this.water,
+      this.wall,
+      this.bridges,
+      this.landmark,
+    );
     // Тени только у декора в пределах карты теней (±15): дальний лес их всё равно не даёт.
     const geos = decorGeometries();
     for (const kind of Object.keys(geos) as DecorKind[])
@@ -934,8 +987,12 @@ export class World {
       this.decorList = scatterDecor(this.layout, 777 + location * 31, this.look, this.ponds);
       this.ground.geometry.dispose();
       this.ground.geometry = this.groundGeometry();
+      this.shore.geometry.dispose();
+      this.shore.geometry = this.shoreGeometry();
       this.water.geometry.dispose();
       this.water.geometry = this.waterGeometry();
+      const sea = this.layout.sea;
+      ATMO.uSea.value.set(sea?.ux ?? 0, sea?.uz ?? 0, sea?.d ?? 0, sea ? 1 : 0);
     }
     if (locChanged || level !== this.level || tier !== this.tier) {
       this.level = level;
@@ -964,11 +1021,18 @@ export class World {
     const pos: number[] = [];
     const col: number[] = [];
     const roads = this.visibleRoads();
+    const r = townRadius(this.level);
     roads.forEach((rd, i) => {
-      // Внутри стены с III эпохи — мостовая, за городом — грунтовка.
-      const mid = cobble && i >= l.radials ? 0xb3aa9a : 0xc7a874;
-      const edge = cobble && i >= l.radials ? 0x9a9183 : 0xa98b5c;
-      ribbon(rd, ROAD_HALF, Y_ROAD + i * 0.0004, mid, edge, pos, col);
+      const y = Y_ROAD + i * 0.0004;
+      if (!cobble) return ribbon(rd, ROAD_HALF, y, 0xc7a874, 0xa98b5c, pos, col);
+      // С III эпохи внутри стены всё мощёное (и лучи тоже — иначе на перекрёстках
+      // грунтовка торчит клином в брусчатку), за воротами — грунтовка.
+      let k =
+        i < l.radials ? rd.findIndex(([x, z]) => Math.hypot(x, z) > wallRadius(l, r, Math.atan2(z, x))) : -1;
+      if (k < 0) k = i < l.radials ? 0 : rd.length;
+      if (k > 0) ribbon(rd.slice(0, k + 1), ROAD_HALF, y, 0xb3aa9a, 0x9a9183, pos, col);
+      if (k < rd.length)
+        ribbon(rd.slice(Math.max(0, k)), ROAD_HALF, y - 0.0002, 0xc7a874, 0xa98b5c, pos, col);
     });
     this.roads.geometry.dispose();
     this.roads.geometry = meshFrom(pos, col);
@@ -1009,6 +1073,13 @@ export class World {
     this.landmark.geometry = landmarkGeometry(this.look.landmark, this.tier);
     this.landmark.position.set(wx, 0, wz);
     this.landmark.rotation.y = Math.atan2(-wx, -wz);
+    const anim = landmarkAnim(this.look.landmark);
+    this.motion = anim?.motion ?? null;
+    this.landmarkAnim.visible = !!anim;
+    if (anim) {
+      this.landmarkAnim.geometry = anim.geometry;
+      this.landmarkAnim.position.set(...anim.pivot);
+    }
 
     // Мосты там, где видимые дороги пересекают реку.
     const br: Part[] = [];
@@ -1027,44 +1098,72 @@ export class World {
     this.bridges.geometry = br.length ? finish(br, true, 0.2) : new BufferGeometry();
   }
 
-  private waterGeometry(): BufferGeometry {
+  /** Берега реки, пляж и кайма прудов — с фактурой земли. */
+  private shoreGeometry(): BufferGeometry {
     const pos: number[] = [];
     const col: number[] = [];
     const lk = this.look;
     ribbon(this.layout.river, RIVER_HALF + 0.35, Y_BANK, 0xcdb98a, lk.bank, pos, col);
-    ribbon(this.layout.river, RIVER_HALF, Y_WATER, lk.water[0], lk.water[1], pos, col);
     const sea = this.layout.sea;
     if (sea) {
-      // Песчаный пляж вдоль кромки и открытое море до края карты.
       const coast = coastLine(sea);
-      const { ux, uz } = sea;
-      ribbon(coast, 1.2, Y_BANK + 0.001, 0xe8d6a0, 0xd9c48a, pos, col);
-      const deep = coast.map(([x, z]): Pt => [x + ux * 30, z + uz * 30]);
-      ribbon(deep, 30, Y_WATER + 0.002, 0x1f7fae, lk.water[1], pos, col);
+      // Мокрый песок у воды, сухой и светлый дальше, у травы — в тон берегу.
+      ribbon(coast, 1.5, Y_BANK, 0xd6c08a, 0xc9bf86, pos, col);
+      ribbon(coast, 0.7, Y_BANK + 0.001, 0xe8d6a0, 0xe0cc94, pos, col);
     }
     const bank = new Color(lk.bank);
-    const cw = [new Color(lk.water[0]), new Color(lk.water[1])];
     const rand = decorRand(5150);
-    for (const pd of this.ponds) {
-      // Бочаг — неровный многоугольник: кайма берега и вода чуть выше.
-      const n = 11;
-      const rr = Array.from({ length: n }, () => 0.8 + rand() * 0.35);
-      for (const [y, grow, c0, c1] of [
-        [Y_BANK, 0.35, bank, bank],
-        [Y_WATER, 0, cw[0], cw[1]],
-      ] as const)
-        for (let i = 0; i < n; i++) {
-          const a0 = (i / n) * Math.PI * 2;
-          const a1 = ((i + 1) / n) * Math.PI * 2;
-          const r0 = pd.r * rr[i] + grow;
-          const r1 = pd.r * rr[(i + 1) % n] + grow;
-          // Против часовой сверху: центр, следующий, текущий.
-          pos.push(pd.x, y, pd.z, pd.x + Math.cos(a1) * r1, y, pd.z + Math.sin(a1) * r1);
-          pos.push(pd.x + Math.cos(a0) * r0, y, pd.z + Math.sin(a0) * r0);
-          col.push(c0.r, c0.g, c0.b, c1.r, c1.g, c1.b, c1.r, c1.g, c1.b);
-        }
-    }
+    this.pondShape = this.ponds.map(() => Array.from({ length: 11 }, () => 0.8 + rand() * 0.35));
+    this.ponds.forEach((pd, k) => this.fan(pd, this.pondShape[k], Y_BANK, 0.35, bank, bank, pos, col));
     return meshFrom(pos, col);
+  }
+
+  private waterGeometry(): BufferGeometry {
+    const pos: number[] = [];
+    const col: number[] = [];
+    const edge: number[] = [];
+    const lk = this.look;
+    ribbon(this.layout.river, RIVER_HALF, Y_WATER, lk.water[0], lk.water[1], pos, col, edge);
+    const sea = this.layout.sea;
+    if (sea) {
+      // Открытое море до края карты. Чуть заходит на песок: кромку двигает шейдер (прибой).
+      const { ux, uz } = sea;
+      const deep = coastLine(sea).map(([x, z]): Pt => [x + ux * 29.4, z + uz * 29.4]);
+      const n = pos.length;
+      ribbon(deep, 30, Y_WATER + 0.002, 0x1f7fae, lk.water[1], pos, col);
+      for (let k = n; k < pos.length; k += 3) edge.push(3);
+    }
+    const cw = [new Color(lk.water[0]), new Color(lk.water[1])];
+    this.ponds.forEach((pd, k) => {
+      const n = pos.length;
+      this.fan(pd, this.pondShape[k], Y_WATER, 0, cw[0], cw[1], pos, col);
+      // Центр веера — середина пруда, остальные вершины — у берега.
+      for (let v = n; v < pos.length; v += 9) edge.push(0, 1, 1);
+    });
+    return meshFrom(pos, col, edge);
+  }
+
+  /** Бочаг — неровный многоугольник веером (против часовой сверху: центр, следующий, текущий). */
+  private fan(
+    pd: Pond,
+    rr: number[],
+    y: number,
+    grow: number,
+    c0: Color,
+    c1: Color,
+    pos: number[],
+    col: number[],
+  ) {
+    const n = rr.length;
+    for (let i = 0; i < n; i++) {
+      const a0 = (i / n) * Math.PI * 2;
+      const a1 = ((i + 1) / n) * Math.PI * 2;
+      const r0 = pd.r * rr[i] + grow;
+      const r1 = pd.r * rr[(i + 1) % n] + grow;
+      pos.push(pd.x, y, pd.z, pd.x + Math.cos(a1) * r1, y, pd.z + Math.sin(a1) * r1);
+      pos.push(pd.x + Math.cos(a0) * r0, y, pd.z + Math.sin(a0) * r0);
+      col.push(c0.r, c0.g, c0.b, c1.r, c1.g, c1.b, c1.r, c1.g, c1.b);
+    }
   }
 
   /** Доля декора (детализация): прореживаем без перестройки раскладки. */
@@ -1079,6 +1178,8 @@ export class World {
     const l = this.layout;
     const r = townRadius(this.level);
     const counts = new Map<string, number>();
+    this.mills.length = 0;
+    this.boats.length = 0;
     for (let n = 0; n < this.decorList.length; n++) {
       // Золотое сечение даёт равномерное прореживание по всему списку и всем видам.
       if ((n * 0.6180339887) % 1 >= this.density) continue;
@@ -1095,7 +1196,11 @@ export class World {
       this.q.setFromAxisAngle(UP, d.r);
       this.m.compose(this.v.set(d.x, 0, d.z), this.q, this.sc.set(d.s, d.s, d.s));
       im.setMatrixAt(i, this.m);
+      if (d.kind === 'mill' && this.mills.length < this.sails.instanceMatrix.count) this.mills.push(d);
+      if (d.kind === 'boat') this.boats.push({ im, i, d });
     }
+    this.sails.count = this.mills.length;
+    this.sails.visible = this.mills.length > 0;
     for (const [kind, im] of this.decor) {
       im.count = counts.get(kind) ?? 0;
       im.visible = im.count > 0;
@@ -1106,10 +1211,57 @@ export class World {
   /** Лёгкое «дыхание» воды. */
   update(dt: number): void {
     this.t += dt;
+    this.animate();
     this.waterMat.emissive.setRGB(
       0.03,
       0.1 + 0.03 * Math.sin(this.t * 1.3),
       0.17 + 0.04 * Math.sin(this.t * 1.3),
     );
+  }
+
+  /** Живые мелочи: пламя, пузыри, крылья мельниц, лодки на волне. Без аллокаций в кадре. */
+  private animate(): void {
+    const t = this.t;
+    const a = this.landmarkAnim;
+    switch (this.motion) {
+      case 'flame': {
+        const f = 1 + 0.16 * Math.sin(t * 9.3) + 0.09 * Math.sin(t * 15.7 + 1);
+        a.scale.set(1 - 0.05 * Math.sin(t * 11), f, 1 + 0.05 * Math.sin(t * 7.1));
+        a.rotation.set(0.06 * Math.sin(t * 5.3), t * 1.5, 0.06 * Math.sin(t * 6.1));
+        break;
+      }
+      case 'bubble': {
+        const p = (t * 0.9) % 1;
+        a.position.y = 0.33 + p * 0.05;
+        a.scale.setScalar(p < 0.85 ? 0.6 + p * 0.6 : (1 - p) * 7);
+        a.rotation.y = t * 0.7;
+        break;
+      }
+      case 'spin':
+        a.rotation.y = t * 0.6;
+        a.position.y = 0.22 + 0.02 * Math.sin(t * 1.6);
+        break;
+      case 'sway':
+        a.rotation.set(0.035 * Math.sin(t * 1.1), 0, 0.045 * Math.sin(t * 0.8 + 0.5));
+        break;
+    }
+    // Крылья мельниц: ось вала на высоте 1.02 перед башней (z = 0.4), в масштабе мельницы.
+    for (let i = 0; i < this.mills.length; i++) {
+      const d = this.mills[i];
+      this.q.setFromAxisAngle(UP, d.r);
+      this.m.compose(this.v.set(d.x, 0, d.z), this.q, this.sc.set(d.s, d.s, d.s));
+      this.m2.makeRotationZ(t * 0.9 + i);
+      this.m2.setPosition(0, 1.02, 0.4);
+      this.m.multiply(this.m2);
+      this.sails.setMatrixAt(i, this.m);
+    }
+    if (this.mills.length) this.sails.instanceMatrix.needsUpdate = true;
+    for (const { im, i, d } of this.boats) {
+      const ph = d.x * 0.7 + d.z * 0.3;
+      this.q.setFromEuler(this.e.set(0.07 * Math.sin(t * 1.3 + ph), d.r, 0.05 * Math.sin(t * 1.7 + ph)));
+      this.m.compose(this.v.set(d.x, 0.02 * Math.sin(t * 1.5 + ph), d.z), this.q, this.sc.set(d.s, d.s, d.s));
+      im.setMatrixAt(i, this.m);
+      im.instanceMatrix.needsUpdate = true;
+    }
   }
 }

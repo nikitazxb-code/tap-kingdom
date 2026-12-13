@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { hallBuildingsRequired } from '../src/core/buildings';
 import {
-  crossingSin,
   distToLine,
   getLayout,
   plotInside,
@@ -74,7 +73,7 @@ describe('layout', () => {
     expect(segs.filter((s) => s.gate).length).toBeGreaterThanOrEqual(4);
   });
 
-  it('radial roads run past the visible land, ring streets never cross the river at a shallow angle', () => {
+  it('radial roads run past the visible land, ring streets never cross the river', () => {
     for (const loc of [0, 1, 2, 3, 4, 5]) {
       const l = getLayout(loc);
       for (const rd of l.roads.slice(0, l.radials)) {
@@ -89,7 +88,7 @@ describe('layout', () => {
             const o = (p: number[], q: number[], r: number[]) =>
               (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
             const hit = o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0;
-            if (hit) expect(crossingSin(a, b, c, d)).toBeGreaterThanOrEqual(0.6);
+            expect(hit).toBe(false);
           }
     }
   });
