@@ -1,22 +1,36 @@
+import { MUSIC } from '../data/music';
+
 /**
- * Звук без файлов: SFX и музыка синтезируются WebAudio (бандл не растёт).
- * Контекст создаётся только после первого жеста (политика автоплея).
- * Всё косметическое, поэтому обычный Math.random.
+ * SFX синтезируются WebAudio (без файлов); музыка — зацикленный трек из data/music.ts.
+ * Контекст создаётся и музыка грузится только после первого жеста (политика автоплея),
+ * поэтому в начальную загрузку не входят. Всё косметическое, поэтому обычный Math.random.
  */
 export type Sfx = 'tap' | 'crit' | 'build' | 'upgrade' | 'epoch' | 'event' | 'ui' | 'season' | 'coin';
 
 /** Причины тишины: реклама, свёрнуто, площадка выключила звук. */
 export type MuteReason = 'ad' | 'hidden' | 'platform';
 
-const BPM = 84;
-const STEP = 60 / BPM / 2; // восьмая
-const LOOKAHEAD = 0.25;
-// Ре-дорийский: ступени от D4 в полутонах.
-const SCALE = [0, 2, 3, 5, 7, 9, 10, 12, 14, 15];
-// Аккорды по тактам (корень относительно D): Dm – C – Dm – Am.
-const ROOTS = [0, -2, 0, -5];
-const D3 = 146.83;
-const hz = (semi: number, base = D3 * 2) => base * Math.pow(2, semi / 12);
+const hz = (semi: number, base: number) => base * Math.pow(2, semi / 12);
+
+/** Части трека склеиваются байтами: кадры ADTS самодостаточны. */
+async function loadMusic(): Promise<AudioBuffer> {
+  const parts = await Promise.all(
+    Array.from({ length: MUSIC.parts }, (_, i) =>
+      fetch(MUSIC.url(i)).then((r) => {
+        if (!r.ok) throw new Error(`music part ${i}: ${r.status}`);
+        return r.arrayBuffer();
+      }),
+    ),
+  );
+  const all = new Uint8Array(parts.reduce((a, p) => a + p.byteLength, 0));
+  let at = 0;
+  for (const p of parts) {
+    all.set(new Uint8Array(p), at);
+    at += p.byteLength;
+  }
+  // Отдельный контекст с низкой частотой: буфер в памяти меньше, играет он в любом.
+  return new OfflineAudioContext(2, 1, MUSIC.decodeRate).decodeAudioData(all.buffer);
+}
 
 export class GameAudio {
   private ctx: AudioContext | null = null;
@@ -26,9 +40,6 @@ export class GameAudio {
   private noise!: AudioBuffer;
   private vol = { sound: 0.8, music: 0.5 };
   private muted = new Set<MuteReason>();
-  private nextAt = 0;
-  private step = 0;
-  private deg = 4;
   private lastTap = 0;
 
   /** Вешается на первый жест; повторные вызовы безвредны. */
@@ -49,9 +60,31 @@ export class GameAudio {
     this.noise = ctx.createBuffer(1, n, ctx.sampleRate);
     const d = this.noise.getChannelData(0);
     for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
-    this.nextAt = ctx.currentTime + 0.3;
     this.apply();
+    loadMusic()
+      .then((buf) => this.startMusic(buf))
+      .catch((e) => console.warn('music', e));
   };
+
+  private startMusic(buf: AudioBuffer): void {
+    const ctx = this.ctx!;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    src.loopStart = MUSIC.loopStart;
+    src.loopEnd = MUSIC.loopEnd;
+    src.connect(this.musicBus);
+    // Мягкое появление: трек мог догрузиться посреди игры.
+    this.musicBus.gain.cancelScheduledValues(ctx.currentTime);
+    this.musicBus.gain.setValueAtTime(0, ctx.currentTime);
+    this.musicBus.gain.linearRampToValueAtTime(this.musicLevel(), ctx.currentTime + 1.5);
+    src.start();
+  }
+
+  private musicLevel(): number {
+    // Громкость в квадрате — ползунок ощущается линейнее.
+    return this.vol.music * this.vol.music * MUSIC.gain;
+  }
 
   setVolumes(sound: number, music: number): void {
     this.vol = { sound, music };
@@ -67,15 +100,12 @@ export class GameAudio {
   private apply(): void {
     const ctx = this.ctx;
     if (!ctx) return;
-    // Громкость в квадрате — ползунок ощущается линейнее.
     this.sfxBus.gain.value = this.vol.sound * this.vol.sound * 0.9;
-    this.musicBus.gain.value = this.vol.music * this.vol.music * 0.35;
+    this.musicBus.gain.setTargetAtTime(this.musicLevel(), ctx.currentTime, 0.05);
+    // Пауза контекста останавливает и трек на месте: после рекламы музыка продолжится.
     const silent = this.muted.size > 0;
     if (silent && ctx.state === 'running') void ctx.suspend();
-    if (!silent && ctx.state !== 'running') {
-      void ctx.resume();
-      this.nextAt = Math.max(this.nextAt, ctx.currentTime + 0.1);
-    }
+    if (!silent && ctx.state !== 'running') void ctx.resume();
   }
 
   play(name: Sfx): void {
@@ -127,50 +157,12 @@ export class GameAudio {
     }
   }
 
-  /**
-   * Музыка планируется кадрами игры: свёрнутая игра не рисует кадры — и не играет.
-   * Ночью и зимой тише и реже.
-   */
+  /** Ночью и зимой музыка тише (TZ §9). */
   update(night: boolean, winter: boolean): void {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
-    const mood = (night ? 0.55 : 1) * (winter ? 0.8 : 1);
+    const mood = (night ? 0.7 : 1) * (winter ? 0.85 : 1);
     this.moodGain.gain.setTargetAtTime(mood, ctx.currentTime, 1.5);
-    if (this.vol.music <= 0) {
-      this.nextAt = ctx.currentTime + 0.1;
-      return;
-    }
-    // Долгий простой (вкладка без rAF) — не догоняем пачкой нот.
-    if (this.nextAt < ctx.currentTime - 0.5) this.nextAt = ctx.currentTime + 0.05;
-    while (this.nextAt < ctx.currentTime + LOOKAHEAD) {
-      this.note(this.nextAt, night);
-      this.nextAt += STEP;
-      this.step = (this.step + 1) % 64;
-    }
-  }
-
-  private note(t: number, night: boolean): void {
-    const bar = Math.floor(this.step / 8) % ROOTS.length;
-    const beat = this.step % 8;
-    const root = ROOTS[bar];
-    if (beat === 0) {
-      // Бурдон: корень + квинта, на весь такт.
-      this.tone('triangle', hz(root, D3), t, STEP * 8, 0.16, undefined, 600, true);
-      this.tone('triangle', hz(root + 7, D3), t, STEP * 8, 0.09, undefined, 600, true);
-    }
-    if (beat === 4) this.tone('triangle', hz(root, D3 / 2), t, STEP * 3, 0.14, undefined, 400, true);
-    // Лютня: случайное блуждание по ладу, на сильные доли тяготеет к аккорду.
-    const density = night ? 0.35 : 0.6;
-    if (Math.random() > (beat % 2 === 0 ? density + 0.2 : density * 0.5)) return;
-    this.deg = Math.max(0, Math.min(SCALE.length - 1, this.deg + Math.round((Math.random() - 0.5) * 3)));
-    let semi = SCALE[this.deg];
-    if (beat === 0) semi = root + 12 * (root < 0 ? 1 : 0);
-    this.pluck(hz(semi), t, STEP * (beat % 4 === 0 ? 2.5 : 1.4));
-  }
-
-  private pluck(f: number, t: number, dur: number): void {
-    this.tone('sawtooth', f, t, dur, 0.09, undefined, 1800, true);
-    this.tone('triangle', f * 2, t, dur * 0.5, 0.03, undefined, 3000, true);
   }
 
   private tone(
@@ -181,7 +173,6 @@ export class GameAudio {
     gain: number,
     fEnd?: number,
     lowpass?: number,
-    music = false,
   ): void {
     const ctx = this.ctx!;
     const o = ctx.createOscillator();
@@ -198,7 +189,7 @@ export class GameAudio {
       lp.frequency.value = lowpass;
       out = g.connect(lp);
     }
-    out.connect(music ? this.musicBus : this.sfxBus);
+    out.connect(this.sfxBus);
     o.start(t);
     o.stop(t + dur + 0.05);
   }

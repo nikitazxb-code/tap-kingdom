@@ -37,7 +37,7 @@ function captureServer(): Plugin {
     configureServer(server) {
       server.middlewares.use('/__capture', (req, res) => {
         const name = new URL(req.url ?? '', 'http://x').searchParams.get('name') ?? '';
-        if (req.method !== 'POST' || !/^[\w-]+\.png$/.test(name)) {
+        if (req.method !== 'POST' || !/^[\w-]+\.(png|aac)$/.test(name)) {
           res.statusCode = 400;
           return void res.end();
         }
