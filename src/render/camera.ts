@@ -19,6 +19,16 @@ export class IsoCamera {
   private readonly fwd = new Vector3(-Math.SQRT1_2, 0, -Math.SQRT1_2);
 
   private goalRadius = 8;
+  /** Множитель обзора для пролёта к карте земель: 1 — обычный вид. */
+  private fly = 1;
+  private flyGoal = 1;
+
+  /** Плавный отъезд/наезд камеры; `from` — начать с этого множителя сразу. */
+  flyTo(goal: number, from?: number): void {
+    if (from !== undefined) this.fly = from;
+    this.flyGoal = goal;
+    this.update();
+  }
 
   /** instant=false — камера плавно отъезжает (расширение земель). */
   setWorldSize(gridSize: number, instant = true): void {
@@ -29,8 +39,10 @@ export class IsoCamera {
   }
 
   tick(dt: number): void {
-    if (Math.abs(this.radius - this.goalRadius) < 1e-3) return;
+    const still = Math.abs(this.radius - this.goalRadius) < 1e-3 && Math.abs(this.fly - this.flyGoal) < 1e-3;
+    if (still) return;
     this.radius += (this.goalRadius - this.radius) * Math.min(1, dt * 3);
+    this.fly += (this.flyGoal - this.fly) * Math.min(1, dt * 2.6);
     this.update();
   }
 
@@ -58,7 +70,8 @@ export class IsoCamera {
     this.target.x = Math.max(-b, Math.min(b, this.target.x));
     this.target.z = Math.max(-b, Math.min(b, this.target.z));
     // В портрете ширина решает; чуть обрезаем углы сетки ради крупной ратуши под пальцем.
-    const halfH = (this.aspect < 1 ? (this.radius * 0.8) / this.aspect : this.radius * 0.72) / this.zoom;
+    const halfH =
+      ((this.aspect < 1 ? (this.radius * 0.8) / this.aspect : this.radius * 0.72) * this.fly) / this.zoom;
     this.halfW = halfH * this.aspect;
     const c = this.cam;
     c.left = -this.halfW;

@@ -169,6 +169,10 @@ async function boot(): Promise<void> {
     },
     play: () => resumeGame(),
     openKingdoms: () => openScreen((back) => ui.showKingdoms(back)),
+    fly(out) {
+      if (out) scene.camera.flyTo(3);
+      else scene.camera.flyTo(1, 3.4);
+    },
     openScreen,
     today: () => localDay(Date.now(), new Date().getTimezoneOffset()),
     hasAds: () => platform.hasAds,
@@ -532,7 +536,8 @@ async function boot(): Promise<void> {
     }
     scene.setClock(state.clock);
     audio.update(isNight(state.clock), seasonAt(state.clock).id === 'winter');
-    scene.render(dt);
+    // Карта земель закрывает экран целиком — сцену под ней не рисуем.
+    if (!ui.sceneCovered) scene.render(dt);
   };
   requestAnimationFrame(frame);
 }

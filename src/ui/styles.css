@@ -780,47 +780,12 @@ button {
   font-weight: 700;
 }
 
-/* Дорожка между узлами — пунктир слева, как тропа на карте. */
-.kmap {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin: 8px 0 12px;
-  padding-left: 16px;
-}
-
-.kmap::before {
-  content: '';
-  position: absolute;
-  left: 5px;
-  top: 14px;
-  bottom: 14px;
-  border-left: 3px dashed var(--parch-dark);
-}
-
 .knode {
   position: relative;
   padding: 10px 12px;
   border: 2px solid var(--parch-dark);
   border-radius: 14px;
   background: #fbf1d6;
-}
-
-.knode::before {
-  content: '';
-  position: absolute;
-  left: -17px;
-  top: 14px;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  border: 2px solid var(--wood);
-  background: var(--parch-dark);
-}
-
-.knode.founded::before {
-  background: var(--gold);
 }
 
 .knode.here {
@@ -830,10 +795,6 @@ button {
 
 .knode.next {
   border-color: var(--wood);
-}
-
-.knode.next::before {
-  background: #fff;
 }
 
 .knode.locked {
@@ -1190,4 +1151,284 @@ button {
   width: 160px;
   min-height: 44px;
   accent-color: var(--wood);
+}
+
+/* ---------- карта земель и пролёт сквозь облака ---------- */
+
+.overlay.full {
+  padding: 0;
+  background: #cdb27a;
+}
+
+.wmap {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  justify-items: center;
+  gap: 8px;
+  padding: calc(var(--safe-t) + 8px) 8px calc(var(--safe-b) + 8px);
+  overflow: hidden;
+}
+
+.wview {
+  grid-row: 2;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  transition:
+    transform 1.1s cubic-bezier(0.2, 0.7, 0.2, 1),
+    filter 1.1s;
+}
+
+.wview svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Открытие: карта «отдаляется» из облаков. */
+.wview.enter {
+  transform: scale(1.7);
+  filter: blur(3px);
+  transition: none;
+}
+
+/* Уход: ныряем в метку выбранной земли. */
+.wmap.dive .wview {
+  transform: scale(4.5);
+  filter: blur(2px);
+  transition:
+    transform 0.8s cubic-bezier(0.5, 0, 0.8, 0.4),
+    filter 0.8s;
+}
+
+.whead,
+.wcard {
+  position: relative;
+  z-index: 1;
+  box-sizing: border-box;
+  width: min(440px, 100%);
+  background: var(--parch);
+  border: 3px solid var(--wood);
+  border-radius: 16px;
+  box-shadow: 0 4px 0 var(--wood-dark);
+  transition: opacity 0.3s;
+}
+
+.whead {
+  grid-row: 1;
+  padding: 2px 6px 6px 12px;
+}
+
+.wrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wrow h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 20px;
+}
+
+.wrow .bico {
+  width: 30px;
+  height: 30px;
+  display: block;
+}
+
+.whead .renown {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+  color: #8a5a12;
+}
+
+.whead .tribute {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--green);
+}
+
+.wcard {
+  grid-row: 3;
+  max-height: 40vh;
+  overflow-y: auto;
+  text-align: left;
+  -webkit-overflow-scrolling: touch;
+}
+
+.wmap.dive .whead,
+.wmap.dive .wcard {
+  opacity: 0;
+}
+
+@media (min-aspect-ratio: 1/1) {
+  .wmap {
+    grid-template-columns: minmax(0, 1fr) min(380px, 45%);
+    grid-template-rows: auto minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .wview {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+  }
+
+  .whead,
+  .wcard {
+    grid-column: 2;
+    width: 100%;
+  }
+
+  .wcard {
+    grid-row: 2;
+    max-height: 100%;
+  }
+}
+
+.wmark {
+  cursor: pointer;
+  outline: none;
+}
+
+.whit {
+  fill: transparent;
+}
+
+.wdisc {
+  fill: #fbf1d6;
+  stroke: #7a5230;
+  stroke-width: 2.5;
+  transition: stroke-width 0.2s;
+}
+
+.wmark.locked .wdisc {
+  fill: #e6dfcf;
+  stroke: #9a917f;
+}
+
+.wmark.here .wdisc {
+  stroke: #e2a72e;
+  stroke-width: 3.5;
+}
+
+.wmark.sel .wdisc,
+.wmark:focus-visible .wdisc {
+  fill: #fff8e2;
+  stroke-width: 5;
+}
+
+.wpulse {
+  fill: none;
+  stroke: #e2a72e;
+  stroke-width: 2.5;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: wpulse 1.8s ease-out infinite;
+}
+
+.wpulse.dash {
+  stroke: #7a5230;
+  stroke-dasharray: 4 4;
+  animation: wspin 6s linear infinite;
+}
+
+@keyframes wpulse {
+  from {
+    transform: scale(0.9);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.7);
+    opacity: 0;
+  }
+}
+
+@keyframes wspin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.wname {
+  font:
+    800 12px system-ui,
+    sans-serif;
+  text-anchor: middle;
+  fill: #3b2a17;
+  paint-order: stroke;
+  stroke: #f6ead0;
+  stroke-width: 4;
+  stroke-linejoin: round;
+}
+
+.wmark.locked .wname {
+  fill: #7c7364;
+}
+
+.wtrail {
+  fill: none;
+  stroke: #7a5230;
+  stroke-width: 3;
+  stroke-dasharray: 1 7;
+  stroke-linecap: round;
+}
+
+.wtrail.dim {
+  opacity: 0.35;
+}
+
+.wfog {
+  fill: #fbfdff;
+  opacity: 0.85;
+}
+
+.clouds {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  /* Пока летим — ввод закрыт, чтобы не нажать что-то под облаками. */
+  pointer-events: auto;
+}
+
+.clouds i {
+  position: absolute;
+  width: 90vmax;
+  height: 56vmax;
+  margin: -28vmax 0 0 -45vmax;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    #fff 0 50%,
+    rgba(240, 246, 252, 0.92) 68%,
+    rgba(226, 236, 246, 0) 100%
+  );
+  opacity: 0;
+  transform: translate(var(--dx), var(--dy)) scale(0.7);
+  transition:
+    transform 650ms cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 650ms;
+}
+
+.clouds i.core {
+  left: 50%;
+  top: 50%;
+  transform: scale(0.2);
+}
+
+.clouds.cover i {
+  opacity: 1;
+  transform: translate(0, 0) scale(1.15);
+}
+
+.clouds.cover i.core {
+  transform: scale(1.5);
+}
+
+.wcard.knode.locked {
+  opacity: 1;
 }
