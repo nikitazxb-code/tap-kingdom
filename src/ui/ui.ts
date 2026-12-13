@@ -580,7 +580,8 @@ export class UI {
     b.style.left = `${Math.max(half, Math.min(w - half, x))}px`;
     b.style.top = `${Math.max(b.offsetHeight + 60, y)}px`;
     clearTimeout(this.bubbleTimer);
-    this.bubbleTimer = window.setTimeout(() => b.classList.add('hidden'), 2200);
+    // Длинную фразу (мемы) успеть прочитать: ~55 мс на символ, не меньше 2,2 с.
+    this.bubbleTimer = window.setTimeout(() => b.classList.add('hidden'), Math.max(2200, text.length * 55));
   }
 
   floater(x: number, y: number, text: string, crit: boolean): void {

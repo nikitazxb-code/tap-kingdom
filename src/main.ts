@@ -27,7 +27,7 @@ import { applyOffline, computeOffline, type OfflineGain } from './core/offline';
 import { activeKingdom, createKingdom, createState, type GameState } from './core/state';
 import { BALANCE } from './data/balance';
 import type { BuildingId } from './data/buildings';
-import { detectLang, fmt, setLang, t } from './i18n/i18n';
+import { detectLang, fmt, setLang, t, tList } from './i18n/i18n';
 import { initPlatform } from './platform';
 import { GameAudio } from './audio/audio';
 import { setClickSound } from './ui/dom';
@@ -40,6 +40,7 @@ import { rewardText, UI } from './ui/ui';
 
 /** Сколько реплик жителей в i18n (quip.0…quip.N-1). */
 const QUIPS = 12;
+const MEME_CHANCE = 0.3;
 
 async function boot(): Promise<void> {
   const platform = await initPlatform();
@@ -330,7 +331,13 @@ async function boot(): Promise<void> {
         const gold = tapResident(state);
         scene.toScreen(p.x, 0.6, p.z, floatAt);
         // Реплика — косметика, поэтому обычный Math.random.
-        ui.bubble(floatAt.x, floatAt.y - 24, t(`quip.${Math.floor(Math.random() * QUIPS)}`));
+        // Иногда вместо обычной реплики — мем на языке игрока.
+        const memes = tList('meme');
+        const line =
+          memes.length && Math.random() < MEME_CHANCE
+            ? memes[Math.floor(Math.random() * memes.length)]
+            : t(`quip.${Math.floor(Math.random() * QUIPS)}`);
+        ui.bubble(floatAt.x, floatAt.y - 24, line);
         if (gold > 0) ui.floater(floatAt.x, floatAt.y - 100, '+' + fmt(gold), false);
         return;
       }

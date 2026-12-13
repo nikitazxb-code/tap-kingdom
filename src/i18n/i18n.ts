@@ -43,6 +43,12 @@ export function t(key: string, params?: Record<string, string | number>): string
   return params ? v.replace(/\{(\w+)\}/g, (_, p: string) => String(params[p] ?? '')) : v;
 }
 
+/** Список строк (массив в словаре); в разных языках длина может отличаться. */
+export function tList(key: string): readonly string[] {
+  const v = lookup(key);
+  return Array.isArray(v) ? (v as string[]) : [];
+}
+
 /** 1234 → «1.23K» / «1,23 тыс.». Малые числа без дробей, кроме долей до 10. */
 export function fmt(n: number): string {
   if (!Number.isFinite(n)) return '∞';
