@@ -469,7 +469,9 @@ type DecorKind =
   | 'boat'
   | 'field'
   | 'hay'
-  | 'mill';
+  | 'mill'
+  | 'farpine'
+  | 'faroak';
 
 interface Decor {
   kind: DecorKind;
@@ -528,6 +530,20 @@ function decorGeometries(): Record<DecorKind, BufferGeometry> {
         cone(0.17, 0.33, 0x4a9a48, 0, 0.66, 0, 6),
       ],
       true,
+      0.3,
+    ),
+    // Дальний лес: те же силуэты в 4–5 раз дешевле, без стволов — вдали их не видно.
+    farpine: finish(
+      [
+        place(new ConeGeometry(0.36, 0.62, 5, 1, true), 0x2f7a3a, 0, 0.31, 0),
+        place(new ConeGeometry(0.24, 0.46, 5, 1, true), 0x3f8f44, 0, 0.66, 0),
+      ],
+      false,
+      0.3,
+    ),
+    faroak: finish(
+      [place(new OctahedronGeometry(0.34, 0).scale(1, 0.9, 1), 0x5fa244, 0, 0.42, 0)],
+      false,
       0.3,
     ),
     oak: finish(
@@ -697,6 +713,8 @@ const DECOR_COUNTS: Record<DecorKind, number> = {
   field: 26,
   hay: 40,
   mill: 3,
+  farpine: 220,
+  faroak: 130,
 };
 
 /** Запас инстансов: локация может умножить декор вида до этого множителя. */
@@ -704,16 +722,29 @@ const DECOR_MAX = 4;
 
 /** Виды, которых по умолчанию нет — их включает только своя локация. */
 const OPTIONAL = new Set<DecorKind>(['peak', 'cliff', 'deadtree', 'boat', 'field', 'hay', 'mill']);
-const decorWeight = (look: Look, kind: DecorKind) => look.decor[kind] ?? (OPTIONAL.has(kind) ? 0 : 1);
+/** Дальний лес повторяет пропорции ближнего, но не редеет до пустоты: край кадра не голый. */
+const FAR: Partial<Record<DecorKind, DecorKind>> = { farpine: 'pine', faroak: 'oak' };
+const decorWeight = (look: Look, kind: DecorKind): number => {
+  const near = FAR[kind];
+  if (near) return Math.min(1.3, Math.max(0.7, decorWeight(look, near)));
+  return look.decor[kind] ?? (OPTIONAL.has(kind) ? 0 : 1);
+};
 
 /** Мелочь, которую можно класть и внутри города — между участками. */
 const SMALL = new Set<DecorKind>(['flower', 'tuft', 'pebble', 'mushroom']);
-const TREES = new Set<DecorKind>(['pine', 'oak', 'deadtree']);
+const TREES = new Set<DecorKind>(['pine', 'oak', 'deadtree', 'farpine', 'faroak']);
 /** Крупное и плоское: требует простора от дорог и воды. */
 const WIDE: Partial<Record<DecorKind, number>> = { field: 1.2, mill: 0.8, cliff: 1.1, hay: 0.35 };
 
 /** Пятно, которое занимает крупный декор (в единицах масштаба). */
-const FOOT: Partial<Record<DecorKind, number>> = { field: 1.05, cliff: 1.1, mill: 0.55, hay: 0.3 };
+const FOOT: Partial<Record<DecorKind, number>> = { peak: 3, field: 1.05, cliff: 1.1, mill: 0.55, hay: 0.3 };
+
+const PEAK_FOOT = 3.1;
+const FAR_R0 = 24;
+const CHEAP_R = 22;
+const THIN = new Set<DecorKind>(['bush', 'mushroom', 'tuft', 'pebble', 'stump', 'flower']);
+const LOD: Partial<Record<DecorKind, DecorKind>> = { pine: 'farpine', oak: 'faroak' };
+const FAR_R1 = 54;
 
 /** Камера смотрит с +x+z: высокие горы с этой стороны закрыли бы город. */
 const CAMERA_SIDE = Math.PI / 4;
@@ -770,9 +801,14 @@ function scatterDecor(l: Layout, seed: number, look: Look, ponds: Pond[]): Decor
         if (front) r += 9;
         const x = Math.cos(a) * r;
         const z = Math.sin(a) * r;
-        if (l.roads.slice(0, l.radials).some((rd) => distToLine(x, z, rd) < 3)) continue;
-        if (distToLine(x, z, l.river) < RIVER_HALF + 2.5) continue;
-        out.push({ kind, x, z, s: 0.8 + rand() * 0.9, r: rand() * 6 });
+        const s = 0.8 + rand() * 0.9;
+        // Подножие горы ~3.1 единицы масштаба: держим его целиком на суше и вне дорог.
+        const foot = PEAK_FOOT * s;
+        if (l.roads.slice(0, l.radials).some((rd) => distToLine(x, z, rd) < ROAD_HALF + 0.4 + foot)) continue;
+        if (distToLine(x, z, l.river) < RIVER_HALF + 0.5 + foot) continue;
+        out.push({ kind, x, z, s, r: rand() * 6 });
+        // Деревья внутри горы не видны, но треугольники стоят.
+        taken.push({ x, z, r: foot * 0.85 });
         n++;
       }
       continue;
@@ -795,8 +831,10 @@ function scatterDecor(l: Layout, seed: number, look: Look, ponds: Pond[]): Decor
       // Деревья гуще к краю карты — «лес», мелочь ближе к городу и в нём самом.
       const small = SMALL.has(kind) || kind === 'bush';
       // Приметы локации (поля, скалы, сухостой) — равномерно по радиусу, то есть гуще у города.
-      const r =
-        OPTIONAL.has(kind) || (look.treesNear && TREES.has(kind))
+      // Дальний лес — кольцом до края кадра при самой отъехавшей камере, равномерно по площади.
+      const r = FAR[kind]
+        ? Math.sqrt(FAR_R0 * FAR_R0 + rand() * (FAR_R1 * FAR_R1 - FAR_R0 * FAR_R0))
+        : OPTIONAL.has(kind) || (look.treesNear && TREES.has(kind))
           ? 5 + rand() * (OPTIONAL.has(kind) ? 13 : 22)
           : (SMALL.has(kind) ? PLAZA_R + 0.4 : small ? 4 : 5.5) + Math.sqrt(rand()) * (small ? 18 : 22);
       const x = Math.cos(a) * r;
@@ -815,7 +853,8 @@ function scatterDecor(l: Layout, seed: number, look: Look, ponds: Pond[]): Decor
       if (SMALL.has(kind) && l.plots.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < 0.36)) continue;
       let s =
         kind === 'tuft' ? 1.3 + rand() * 0.7 : SMALL.has(kind) ? 0.9 + rand() * 0.5 : 0.75 + rand() * 0.6;
-      if (kind === 'pine' || kind === 'oak') s *= look.treeScale ?? 1;
+      if (FAR[kind]) s = 1 + rand() * 0.6;
+      if (kind === 'pine' || kind === 'oak' || FAR[kind]) s *= look.treeScale ?? 1;
       if (kind === 'field' || kind === 'mill') s = 0.9 + rand() * 0.25;
       const foot = (FOOT[kind] ?? 0) * s;
       // Мелочь (цветы, травинки) — хоть у самой кромки, деревья и камни — с запасом на крону.
@@ -916,7 +955,10 @@ export class World {
     const geos = decorGeometries();
     for (const kind of Object.keys(geos) as DecorKind[])
       for (const far of [false, true]) {
-        const im = new InstancedMesh(geos[kind], mat, Math.ceil(DECOR_COUNTS[kind] * DECOR_MAX));
+        // Дальняя модель принимает и свои деревья, и упрощённые ближние.
+        const near = (Object.keys(LOD) as DecorKind[]).find((k) => LOD[k] === kind);
+        const cap = DECOR_COUNTS[kind] + (near ? DECOR_COUNTS[near] : 0);
+        const im = new InstancedMesh(geos[kind], mat, Math.ceil(cap * DECOR_MAX));
         im.castShadow = !far && (TREES.has(kind) || kind === 'rock' || kind === 'cliff' || kind === 'mill');
         im.receiveShadow = !far;
         im.frustumCulled = false;
@@ -1020,22 +1062,23 @@ export class World {
     const cobble = this.tier >= 2;
     const pos: number[] = [];
     const col: number[] = [];
+    const lane: number[] = [];
     const roads = this.visibleRoads();
     const r = townRadius(this.level);
     roads.forEach((rd, i) => {
       const y = Y_ROAD + i * 0.0004;
-      if (!cobble) return ribbon(rd, ROAD_HALF, y, 0xc7a874, 0xa98b5c, pos, col);
+      if (!cobble) return ribbon(rd, ROAD_HALF, y, 0xc7a874, 0xa98b5c, pos, col, lane);
       // С III эпохи внутри стены всё мощёное (и лучи тоже — иначе на перекрёстках
       // грунтовка торчит клином в брусчатку), за воротами — грунтовка.
       let k =
         i < l.radials ? rd.findIndex(([x, z]) => Math.hypot(x, z) > wallRadius(l, r, Math.atan2(z, x))) : -1;
       if (k < 0) k = i < l.radials ? 0 : rd.length;
-      if (k > 0) ribbon(rd.slice(0, k + 1), ROAD_HALF, y, 0xb3aa9a, 0x9a9183, pos, col);
+      if (k > 0) ribbon(rd.slice(0, k + 1), ROAD_HALF, y, 0xb3aa9a, 0x9a9183, pos, col, lane);
       if (k < rd.length)
-        ribbon(rd.slice(Math.max(0, k)), ROAD_HALF, y - 0.0002, 0xc7a874, 0xa98b5c, pos, col);
+        ribbon(rd.slice(Math.max(0, k)), ROAD_HALF, y - 0.0002, 0xc7a874, 0xa98b5c, pos, col, lane);
     });
     this.roads.geometry.dispose();
-    this.roads.geometry = meshFrom(pos, col);
+    this.roads.geometry = meshFrom(pos, col, lane);
 
     // Площадь: кольцо брусчатки вокруг ратуши.
     const pc = cobble ? 0xc2b8a6 : 0xc9ad7c;
@@ -1189,7 +1232,11 @@ export class World {
       // Внутри стены — только мелочь (и не вплотную к самой стене).
       const keep = SMALL.has(d.kind) ? 0 : (WIDE[d.kind] ?? (TREES.has(d.kind) ? 0.45 : 0)) + 0.45;
       if (SMALL.has(d.kind) ? Math.abs(dist - wr) < 0.35 : dist < wr + keep) continue;
-      const key = dist < SHADOW_R ? d.kind : `${d.kind}+`;
+      // Мелочь вдали почти не видна — за картой теней оставляем половину.
+      if (dist > SHADOW_R && THIN.has(d.kind) && n % 2) continue;
+      // Дальние ели и дубы — дешёвой моделью: на краю кадра стволов и ярусов не разглядеть.
+      const kind = dist > CHEAP_R && LOD[d.kind] ? LOD[d.kind]! : d.kind;
+      const key = dist < SHADOW_R ? kind : `${kind}+`;
       const im = this.decor.get(key)!;
       const i = counts.get(key) ?? 0;
       counts.set(key, i + 1);

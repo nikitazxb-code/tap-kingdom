@@ -21,7 +21,7 @@ describe('layout', () => {
   });
 
   it('plots stay off roads, plaza, river and each other', () => {
-    for (const loc of [0, 1, 2, 3]) {
+    for (const loc of [0, 1, 2, 3, 4, 5]) {
       const l = getLayout(loc);
       for (const p of l.plots) {
         expect(p.d).toBeGreaterThan(PLAZA_R + 0.8);
@@ -90,6 +90,30 @@ describe('layout', () => {
             const hit = o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0;
             expect(hit).toBe(false);
           }
+    }
+  });
+
+  it('main roads bridge the river at most once, by the town, and keep off it elsewhere', () => {
+    for (const loc of [0, 1, 2, 3, 4, 5]) {
+      const l = getLayout(loc);
+      for (const rd of l.roads.slice(0, l.radials)) {
+        const hits: number[][] = [];
+        for (let i = 1; i < rd.length; i++)
+          for (let j = 1; j < l.river.length; j++) {
+            const [a, b, c, d] = [rd[i - 1], rd[i], l.river[j - 1], l.river[j]];
+            const o = (p: number[], q: number[], r: number[]) =>
+              (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+            if (o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0) hits.push(b);
+          }
+        expect(hits.length).toBeLessThanOrEqual(1);
+        for (const h of hits) expect(Math.hypot(h[0], h[1])).toBeLessThan(17);
+        // Вдали от моста дорога не жмётся к воде.
+        for (const p of rd) {
+          const nearBridge = hits.some((h) => Math.hypot(h[0] - p[0], h[1] - p[1]) < 3);
+          if (!nearBridge && Math.hypot(p[0], p[1]) < 40)
+            expect(distToLine(p[0], p[1], l.river)).toBeGreaterThan(ROAD_HALF + 0.9);
+        }
+      }
     }
   });
 

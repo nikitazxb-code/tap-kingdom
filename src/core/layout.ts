@@ -228,9 +228,103 @@ function generate(location: number): Layout {
   const streets = roads
     .slice(radials)
     .flatMap((rd) => clipToLand(rd, (p) => distToLine(p[0], p[1], river) < RIVER_HALF + 0.45));
-  roads.length = radials;
-  roads.push(...streets);
+  const radialRoads = roads.slice(0, radials).map((rd) => keepOffRiver(rd, river));
+  roads.length = 0;
+  roads.push(...radialRoads, ...streets);
   return { roads, radials, river, plots, wobble, sea };
+}
+
+/** Ближайшая точка реки: расстояние, нормаль к точке и признак «за концом русла». */
+function riverNear(x: number, z: number, river: Pt[]): { d: number; nx: number; nz: number; end: boolean } {
+  let best = Infinity;
+  let bx = 0;
+  let bz = 0;
+  let end = false;
+  for (let i = 1; i < river.length; i++) {
+    const a = river[i - 1];
+    const b = river[i];
+    const dx = b[0] - a[0];
+    const dz = b[1] - a[1];
+    const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1)));
+    const px = a[0] + dx * t;
+    const pz = a[1] + dz * t;
+    const d2 = (x - px) ** 2 + (z - pz) ** 2;
+    if (d2 < best) {
+      best = d2;
+      bx = px;
+      bz = pz;
+      end = (i === 1 && t === 0) || (i === river.length - 1 && t === 1);
+    }
+  }
+  const d = Math.sqrt(best);
+  return { d, nx: (x - bx) / (d || 1), nz: (z - bz) / (d || 1), end };
+}
+
+function segCross(a: Pt, b: Pt, c: Pt, d: Pt): boolean {
+  const o = (p: Pt, q: Pt, r: Pt) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0;
+}
+
+export const RIVER_ROAD_GAP = RIVER_HALF + 1.3;
+
+/**
+ * Луч пересекает реку не больше одного раза — у города, где стоит мост. Дальше, если
+ * извилистое русло снова подходит к дороге, дорога сворачивает и идёт вдоль берега.
+ */
+function keepOffRiver(rd: Pt[], river: Pt[]): Pt[] {
+  let cross = -1;
+  for (let i = 1; i < rd.length && cross < 0; i++)
+    for (let j = 1; j < river.length; j++)
+      if (segCross(rd[i - 1], rd[i], river[j - 1], river[j])) {
+        // Мост — только рядом с городом: дальше дорога идёт берегом. Ближе обходить
+        // нельзя — участки (а с ними сохранения) уже стоят вдоль дороги.
+        if (Math.hypot(rd[i][0], rd[i][1]) < MAP_R) cross = i;
+        break;
+      }
+  const pts = rd.map((p) => [p[0], p[1]] as Pt);
+  // Косой мост тянется над водой на несколько точек — ведём сторону от первой точки за ним.
+  let start = cross < 0 ? 0 : cross;
+  while (
+    cross >= 0 &&
+    start < pts.length - 1 &&
+    riverNear(pts[start][0], pts[start][1], river).d < RIVER_ROAD_GAP
+  )
+    start++;
+  const crossesRiver = (p: Pt, q: Pt) => river.some((r, j) => j > 0 && segCross(p, q, river[j - 1], r));
+  // Сторона помнится по нормали «от реки к дороге» у предыдущей точки: русло гладкое.
+  const n0 = riverNear(pts[start][0], pts[start][1], river);
+  let hx = n0.nx;
+  let hz = n0.nz;
+  const moved: boolean[] = pts.map(() => false);
+  for (let i = start + 1; i < pts.length; i++) {
+    const p = pts[i];
+    const n = riverNear(p[0], p[1], river);
+    if (n.end) continue;
+    const jumped = crossesRiver(pts[i - 1], p);
+    if (!jumped && n.d >= RIVER_ROAD_GAP) {
+      hx = n.nx;
+      hz = n.nz;
+      continue;
+    }
+    const same = !jumped && n.nx * hx + n.nz * hz > 0;
+    const sx = same ? n.nx : -n.nx;
+    const sz = same ? n.nz : -n.nz;
+    pts[i] = [p[0] - n.nx * n.d + sx * RIVER_ROAD_GAP, p[1] - n.nz * n.d + sz * RIVER_ROAD_GAP];
+    hx = sx;
+    hz = sz;
+    moved[i] = true;
+  }
+  // Сглаживаем излом там, где дорога прижалась к берегу; затем снова отодвигаем от воды.
+  for (let pass = 0; pass < 6; pass++)
+    for (let i = Math.max(1, start); i < pts.length - 1; i++) {
+      const near = moved[i - 1] || moved[i] || moved[i + 1];
+      if (!near || Math.hypot(pts[i][0], pts[i][1]) < MAP_R) continue;
+      pts[i] = [
+        (pts[i - 1][0] + 2 * pts[i][0] + pts[i + 1][0]) / 4,
+        (pts[i - 1][1] + 2 * pts[i][1] + pts[i + 1][1]) / 4,
+      ];
+    }
+  return pts;
 }
 
 const cache = new Map<number, Layout>();

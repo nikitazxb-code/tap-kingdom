@@ -97,6 +97,7 @@ export class GameScene {
   private readonly atmo: Atmosphere;
   private crowd: number[] = [];
   private asleep = false;
+  private lifeLocation = -1;
   readonly coins: ParticlePool;
   readonly puffs: ParticlePool;
   private readonly ray = new Raycaster();
@@ -236,7 +237,9 @@ export class GameScene {
         (x, z) => wallRadius(l, r, Math.atan2(z, x)),
         PLAZA_R - 0.45,
         this.world.well,
+        this.lifeLocation !== k.location,
       );
+      this.lifeLocation = k.location;
     }
     const ht = tierOf(k.hallLevel);
     if (ht !== this.hallTier) {
@@ -256,6 +259,7 @@ export class GameScene {
       this.batch.remove(id);
       this.tiers.delete(id);
     }
+    this.life.setHomes(k.buildings);
     this.crowd = crowdMix(k);
     this.applyCrowd();
     return grew;

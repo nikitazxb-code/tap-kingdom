@@ -70,7 +70,14 @@ const DETAIL: Record<Detail, string> = {
     float edge = min(min(f.x, 1.0 - f.x) * 1.5, min(f.y, 1.0 - f.y));
     float stone = 0.88 + 0.22 * h21(floor(b));
     vec3 cob = c * mix(0.7, stone, smoothstep(0.03, 0.1, edge));
-    diffuseColor.rgb = mix(cob, dirt, smoothstep(0.12, 0.2, sat));
+    vec3 road = mix(cob, dirt, smoothstep(0.12, 0.2, sat));
+    // Зимой дорога — укатанный серо-бурый снег с тёмными колеями и белыми обочинами:
+    // видна на белой земле, но не выглядит летней. vGlow — 0 на оси, 1 у края.
+    float rut = 1.0 - smoothstep(0.05, 0.13, abs(vGlow - 0.5));
+    vec3 packed = mix(vec3(0.76, 0.75, 0.77), c, 0.42 + 0.25 * vnoise(q * 1.7));
+    packed = mix(packed, c * 0.66, rut * 0.85 * (0.6 + 0.4 * vnoise(q * 5.0)));
+    packed = mix(packed, vec3(0.92, 0.95, 1.0), smoothstep(0.82, 1.0, vGlow) * 0.8);
+    diffuseColor.rgb = mix(road, packed, uSnow);
   }`,
   // У воды атрибут glow значит другое: 0..1 — близость к берегу реки/пруда, 3 — море.
   water: `{
@@ -126,19 +133,20 @@ export function patchAtmosphere(mat: Material, detail?: Detail): void {
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
         ${detail ? DETAIL[detail] : ''}
-        ${detail === 'water' ? '' : ATMO_BLOCK}`,
+        ${detail === 'water' ? '' : atmoBlock(detail === 'road' ? 0 : 0.86)}`,
       )
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
-        ${detail === 'water' ? '' : GLOW_LINE}`,
+        ${detail === 'water' || detail === 'road' ? '' : GLOW_LINE}`,
       );
   };
   mat.customProgramCacheKey = () => `atmo-${detail ?? ''}`;
   mat.needsUpdate = true;
 }
 
-const ATMO_BLOCK = `{
+/** snow — сколько снега ложится сверху; дороги рисуют свой, укатанный. */
+const atmoBlock = (snow: number) => `{
           vec3 upV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
           float upness = dot(normal, upV);
           vec3 c = diffuseColor.rgb;
@@ -148,8 +156,7 @@ const ATMO_BLOCK = `{
           green *= 1.0 - 0.55 * smoothstep(0.9, 0.99, upness);
           vec3 fall = vec3(c.g * 1.5, c.g * 0.62, c.b * 0.35);
           diffuseColor.rgb = mix(c, fall, green * uAutumn);
-          // Снег не до конца белый: дороги и площадь всё ещё угадываются.
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.94, 1.0), 0.86 * uSnow * smoothstep(0.4, 0.8, upness));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.94, 1.0), ${snow.toFixed(2)} * uSnow * smoothstep(0.4, 0.8, upness));
         }`;
 
 const GLOW_LINE =
