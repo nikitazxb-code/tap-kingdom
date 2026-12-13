@@ -1,4 +1,4 @@
-import { MUSIC } from '../data/music';
+import { MUSIC, VOICES } from '../data/music';
 
 /**
  * SFX синтезируются WebAudio (без файлов); музыка — зацикленный трек из data/music.ts.
@@ -41,6 +41,9 @@ export class GameAudio {
   private vol = { sound: 0.8, music: 0.5 };
   private muted = new Set<MuteReason>();
   private lastTap = 0;
+  private voices: AudioBuffer | null = null;
+  private lastVoice = -1;
+  private voiceSrc: AudioBufferSourceNode | null = null;
 
   /** Вешается на первый жест; повторные вызовы безвредны. */
   unlock = (): void => {
@@ -64,7 +67,34 @@ export class GameAudio {
     loadMusic()
       .then((buf) => this.startMusic(buf))
       .catch((e) => console.warn('music', e));
+    fetch(VOICES.url)
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+      .then((b) => ctx.decodeAudioData(b))
+      .then((buf) => (this.voices = buf))
+      .catch((e) => console.warn('voices', e));
   };
+
+  /** Случайная фраза жителя (не та же, что прошлая); новая обрывает старую. */
+  voice(): void {
+    const ctx = this.ctx;
+    const buf = this.voices;
+    if (!ctx || !buf || ctx.state !== 'running' || this.vol.sound <= 0) return;
+    const n = VOICES.clips.length;
+    let i = Math.floor(Math.random() * n);
+    if (i === this.lastVoice) i = (i + 1) % n;
+    this.lastVoice = i;
+    const [a, b] = VOICES.clips[i];
+    this.voiceSrc?.stop();
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    // Чуть разный тембр — чтобы девять фраз не приедались.
+    src.playbackRate.value = 0.94 + Math.random() * 0.14;
+    const g = ctx.createGain();
+    g.gain.value = VOICES.gain;
+    src.connect(g).connect(this.sfxBus);
+    src.start(ctx.currentTime, a, b - a);
+    this.voiceSrc = src;
+  }
 
   private startMusic(buf: AudioBuffer): void {
     const ctx = this.ctx!;

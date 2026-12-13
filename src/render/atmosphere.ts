@@ -28,7 +28,27 @@ export const ATMO = {
   uTime: { value: 0 },
   // Море для шейдера воды: (ux, uz, d, есть ли море). Формула кромки — как coastWobble.
   uSea: { value: new Vector4() },
+  // Световой фильтр локации (см. Look.grade): множитель цвета, подъём теней, (насыщенность, контраст).
+  uGradeT: { value: new Vector3(1, 1, 1) },
+  uGradeL: { value: new Vector3() },
+  uGradeS: { value: new Vector3(1, 1, 0) },
 };
+
+/** Тот же фильтр, что в шейдере, — для неба (фон рисуется без материала). */
+function gradeColor(c: Color): Color {
+  const t = ATMO.uGradeT.value;
+  const l = ATMO.uGradeL.value;
+  const [sat, con] = [ATMO.uGradeS.value.x, ATMO.uGradeS.value.y];
+  c.convertLinearToSRGB();
+  const y = c.r * 0.299 + c.g * 0.587 + c.b * 0.114;
+  const f = (v: number, tt: number, ll: number) => {
+    const s = y + (v - y) * sat;
+    const k = (s - 0.5) * con + 0.5;
+    return Math.min(1, Math.max(0, k * tt + ll * (1 - k)));
+  };
+  c.setRGB(f(c.r, t.x, l.x), f(c.g, t.y, l.y), f(c.b, t.z, l.z));
+  return c.convertSRGBToLinear();
+}
 
 /**
  * Снег на гранях, смотрящих вверх, рыжая листва вместо зелени и свет в окнах ночью —
@@ -126,7 +146,7 @@ export function patchAtmosphere(mat: Material, detail?: Detail): void {
     sh.fragmentShader = sh.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform float uSnow, uAutumn, uNight, uTime;\nuniform vec4 uSea;\nvarying float vGlow;\nvarying float vFlick;\nvarying vec3 vWPos;' +
+        '#include <common>\nuniform float uSnow, uAutumn, uNight, uTime;\nuniform vec4 uSea;\nuniform vec3 uGradeT, uGradeL, uGradeS;\nvarying float vGlow;\nvarying float vFlick;\nvarying vec3 vWPos;' +
           (detail ? NOISE : ''),
       )
       .replace(
@@ -135,6 +155,7 @@ export function patchAtmosphere(mat: Material, detail?: Detail): void {
         ${detail ? DETAIL[detail] : ''}
         ${detail === 'water' ? '' : atmoBlock(detail === 'road' ? 0 : 0.86)}`,
       )
+      .replace('#include <dithering_fragment>', `#include <dithering_fragment>\n${GRADE}`)
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
@@ -157,6 +178,15 @@ const atmoBlock = (snow: number) => `{
           vec3 fall = vec3(c.g * 1.5, c.g * 0.62, c.b * 0.35);
           diffuseColor.rgb = mix(c, fall, green * uAutumn);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.94, 1.0), ${snow.toFixed(2)} * uSnow * smoothstep(0.4, 0.8, upness));
+        }`;
+
+/** Цветокоррекция в конце кадра (после тумана, в sRGB): атмосфера локации. */
+const GRADE = `{
+          vec3 g = gl_FragColor.rgb;
+          float y = dot(g, vec3(0.299, 0.587, 0.114));
+          g = mix(vec3(y), g, uGradeS.x);
+          g = (g - 0.5) * uGradeS.y + 0.5;
+          gl_FragColor.rgb = clamp(g * uGradeT + uGradeL * (1.0 - g), 0.0, 1.0);
         }`;
 
 const GLOW_LINE =
@@ -348,6 +378,10 @@ export class Atmosphere {
     this.fog.near = look.fogNear;
     this.fog.far = look.fogFar;
     this.snow = -1; // без медленного «таяния» при переходе
+    const g = look.grade;
+    ATMO.uGradeT.value.fromArray(g.tint);
+    ATMO.uGradeL.value.fromArray(g.lift);
+    ATMO.uGradeS.value.set(g.sat, g.con, 0);
   }
 
   /** Ночь ли сейчас (для жителей: спят). */
@@ -369,7 +403,9 @@ export class Atmosphere {
       .copy(NIGHT_SKY)
       .lerp(this.daySky.copy(DAY_SKY[si]).lerp(this.lookSky, this.look.skyMix), light)
       .lerp(DUSK_SKY, warm * 0.55 * Math.max(light, 0.35));
+    // Туман уже проходит фильтр в шейдере, поэтому берёт цвет неба до него.
     this.fog.color.copy(this.sky);
+    gradeColor(this.sky);
 
     const a = sk.arc * Math.PI;
     const y = 3 + Math.sin(a) * 13;

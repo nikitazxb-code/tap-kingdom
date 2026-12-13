@@ -55,9 +55,8 @@ import {
   MAP_H,
   MAP_POS,
   MAP_W,
-  MARK_CASTLE,
-  MARK_FLAG,
-  MARK_LOCK,
+  markerSvg,
+  type MarkKind,
   terrainSvg,
   trailSegments,
 } from './worldmap';
@@ -226,6 +225,8 @@ export class UI {
     root: HTMLElement,
     private readonly api: GameApi,
   ) {
+    // Тёплая виньетка «старой миниатюры» поверх сцены, под интерфейсом.
+    root.prepend(h('div', 'vignette', '', root));
     const top = h('div', 'hud-top', '', root);
     const pill = (icon: string) => {
       const p = h('div', 'pill', '', top);
@@ -768,7 +769,7 @@ export class UI {
         svg.innerHTML = g;
         LOCATIONS.forEach((_, i) => {
           const idx = kingdomAt(s, i);
-          const kind = idx >= 0 ? 'founded' : nextLoc === i ? 'next' : 'locked';
+          const kind: MarkKind = idx >= 0 ? 'founded' : nextLoc === i ? 'next' : 'locked';
           const m = document.createElementNS('http://www.w3.org/2000/svg', 'g');
           m.setAttribute(
             'class',
@@ -778,14 +779,7 @@ export class UI {
           m.setAttribute('role', 'button');
           m.setAttribute('tabindex', '0');
           m.setAttribute('aria-label', locName(i));
-          const name = esc(locName(i));
-          m.innerHTML =
-            '<circle class="whit" r="30"/>' +
-            (idx === s.active ? '<circle class="wpulse" r="17"/>' : '') +
-            (kind === 'next' ? '<circle class="wpulse dash" r="17"/>' : '') +
-            '<circle class="wdisc" r="14"/>' +
-            (kind === 'founded' ? MARK_CASTLE : kind === 'next' ? MARK_FLAG : MARK_LOCK) +
-            `<text class="wname" y="29">${name}</text>`;
+          m.innerHTML = markerSvg(kind, idx === s.active, esc(locName(i)));
           const pick = () => select(i);
           m.addEventListener('click', pick);
           m.addEventListener('keydown', (e) => {

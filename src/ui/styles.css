@@ -1176,6 +1176,8 @@ button {
   width: 100%;
   height: 100%;
   min-height: 0;
+  /* Отдельный слой: карта с фильтрами растрируется раз, пролёт лишь масштабирует её. */
+  will-change: transform;
   transition:
     transform 1.1s cubic-bezier(0.2, 0.7, 0.2, 1),
     filter 1.1s;
@@ -1299,92 +1301,72 @@ button {
   fill: transparent;
 }
 
-.wdisc {
-  fill: #fbf1d6;
-  stroke: #7a5230;
-  stroke-width: 2.5;
-  transition: stroke-width 0.2s;
+.wrib {
+  fill: #f6ead0;
+  stroke: #4a3420;
+  stroke-width: 0.8;
 }
 
-.wmark.locked .wdisc {
-  fill: #e6dfcf;
-  stroke: #9a917f;
+.wrib-tail {
+  fill: #dcc69a;
+  stroke: #4a3420;
+  stroke-width: 0.8;
 }
 
-.wmark.here .wdisc {
-  stroke: #e2a72e;
-  stroke-width: 3.5;
+.wmark.here .wrib {
+  fill: #f2d27a;
 }
 
-.wmark.sel .wdisc,
-.wmark:focus-visible .wdisc {
-  fill: #fff8e2;
-  stroke-width: 5;
+.wmark.sel .wrib,
+.wmark:focus-visible .wrib {
+  fill: #9e2f22;
 }
 
-.wpulse {
-  fill: none;
-  stroke: #e2a72e;
-  stroke-width: 2.5;
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: wpulse 1.8s ease-out infinite;
-}
-
-.wpulse.dash {
-  stroke: #7a5230;
-  stroke-dasharray: 4 4;
-  animation: wspin 6s linear infinite;
-}
-
-@keyframes wpulse {
-  from {
-    transform: scale(0.9);
-    opacity: 1;
-  }
-  to {
-    transform: scale(1.7);
-    opacity: 0;
-  }
-}
-
-@keyframes wspin {
-  to {
-    transform: rotate(360deg);
-  }
+.wmark.sel .wrib-tail,
+.wmark:focus-visible .wrib-tail {
+  fill: #6f1f16;
 }
 
 .wname {
   font:
-    800 12px system-ui,
-    sans-serif;
+    italic 700 10.5px Georgia,
+    'Times New Roman',
+    serif;
   text-anchor: middle;
-  fill: #3b2a17;
-  paint-order: stroke;
-  stroke: #f6ead0;
-  stroke-width: 4;
-  stroke-linejoin: round;
+  fill: #3b2614;
+}
+
+.wmark.sel .wname,
+.wmark:focus-visible .wname {
+  fill: #fbf1d6;
 }
 
 .wmark.locked .wname {
-  fill: #7c7364;
+  fill: #7c6a52;
+}
+
+.wflag {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: wflag 1.4s ease-in-out infinite alternate;
+}
+
+@keyframes wflag {
+  to {
+    transform: skewY(-12deg) scaleX(0.85);
+  }
 }
 
 .wtrail {
   fill: none;
-  stroke: #7a5230;
-  stroke-width: 3;
-  stroke-dasharray: 1 7;
+  stroke: #8a3a22;
+  stroke-width: 1.6;
+  stroke-dasharray: 4 3;
   stroke-linecap: round;
 }
 
 .wtrail.dim {
-  opacity: 0.35;
-}
-
-.wfog {
-  fill: #fbfdff;
-  opacity: 0.85;
+  opacity: 0.3;
 }
 
 .clouds {
@@ -1431,4 +1413,12 @@ button {
 
 .wcard.knode.locked {
   opacity: 1;
+}
+
+/* Не #ui > * — иначе слой перехватит тапы по сцене. */
+#ui > .vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse 75% 70% at 50% 48%, transparent 55%, rgba(70, 40, 12, 0.32) 100%);
 }

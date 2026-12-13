@@ -332,6 +332,7 @@ async function boot(): Promise<void> {
       }
       if (!placing && p?.kind === 'resident') {
         scene.hopResident();
+        audio.voice();
         const gold = tapResident(state);
         scene.toScreen(p.x, 0.6, p.z, floatAt);
         // Реплика — косметика, поэтому обычный Math.random.

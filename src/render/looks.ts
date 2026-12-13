@@ -32,6 +32,18 @@ export interface Look {
   ponds?: number;
   /** Что стоит на площади вместо колодца. */
   landmark: Landmark;
+  /**
+   * Световой фильтр всего кадра (в sRGB): tint — множитель цвета, lift — во что
+   * подтягиваются тени, sat/con — насыщенность и контраст. Даёт локации настроение.
+   */
+  grade: Grade;
+}
+
+export interface Grade {
+  tint: [number, number, number];
+  lift: [number, number, number];
+  sat: number;
+  con: number;
 }
 
 const BASE: Look = {
@@ -46,6 +58,8 @@ const BASE: Look = {
   snow: 0,
   lights: false,
   landmark: 'well',
+  // Тёплое «закатное» средневековье: чуть золота в светах, коричневые тени.
+  grade: { tint: [1.06, 1, 0.85], lift: [0.07, 0.042, 0.014], sat: 0.935, con: 1.05 },
 };
 
 export const LOOKS: Look[] = [
@@ -64,6 +78,7 @@ export const LOOKS: Look[] = [
     treeScale: 1.55,
     treesNear: true,
     landmark: 'oak',
+    grade: { tint: [0.85, 1, 0.895], lift: [0.014, 0.07, 0.056], sat: 0.766, con: 1.1 },
   },
   // Горная гряда: камни, снежные пики на горизонте.
   {
@@ -76,6 +91,7 @@ export const LOOKS: Look[] = [
     patch: [0x9a958a, 0.32],
     peakRing: [12, 24],
     landmark: 'crystal',
+    grade: { tint: [0.955, 1, 1.09], lift: [0.028, 0.042, 0.084], sat: 0.87, con: 1.12 },
   },
   // Побережье: песчанистая земля, бирюзовая вода, камыш и валуны.
   {
@@ -87,6 +103,7 @@ export const LOOKS: Look[] = [
     skyMix: 0.4,
     decor: { reeds: 1.6, rock: 1.4, pine: 0.5, oak: 0.6, bush: 1.3, boat: 1 },
     landmark: 'anchor',
+    grade: { tint: [1.075, 1.03, 0.925], lift: [0.028, 0.07, 0.098], sat: 1.078, con: 1.03 },
   },
   // Болотные края: бурая зелень, мутная вода, грибы и огоньки.
   {
@@ -103,6 +120,7 @@ export const LOOKS: Look[] = [
     ponds: 24,
     lights: true,
     landmark: 'cauldron',
+    grade: { tint: [0.94, 1, 0.67], lift: [0.07, 0.084, 0], sat: 0.675, con: 1.08 },
   },
   // Северные земли: снег круглый год, ели, пики.
   {
@@ -117,6 +135,7 @@ export const LOOKS: Look[] = [
     treesNear: true,
     snow: 0.75,
     landmark: 'bonfire',
+    grade: { tint: [0.895, 0.97, 1.12], lift: [0.056, 0.084, 0.14], sat: 0.74, con: 1.05 },
   },
 ];
 
